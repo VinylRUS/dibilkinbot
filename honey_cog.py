@@ -286,13 +286,17 @@ class HoneyCog(commands.Cog):
         guild = self.bot.get_guild(int(guild_id))
         if guild is None:
             return {"ok": False, "error": "guild not found"}
-        # v3.18.2: самовозврат протухших раундов (в ленту — timeout)
+        # v3.18.2: самовозврат протухших раундов (в ленту — timeout, пост — в утиль)
         recovered = 0
         for rnd in await he.he_bee_stale_rounds(guild_id):
             claims = await he.he_bee_close_round(guild_id, rnd["id"])
             await he.he_bee_feed_add(
                 guild_id, "timeout", tier=rnd.get("tier") or "common",
                 amount=len(claims), round_id=rnd["id"])
+            await self._delete_bee_post(self.bot, guild_id, rnd,
+                                        content=f"⌛ Пчела улетела — успели "
+                                                f"{len(claims)}/"
+                                                f"{he.HONEY_BEE_WINNERS}.")
             recovered += 1
         if recovered:
             log.info("manual bee launch recovered %d stale round(s) guild=%s",
@@ -350,17 +354,20 @@ class HoneyCog(commands.Cog):
                 log.info("bee prize: guild=%s user=%s round=%s pos=%s tier=%s",
                          guild_id, interaction.user.id, rnd["id"], position, tier)
             if position >= he.HONEY_BEE_WINNERS:
-                # тройка укомплектована — закрываем и редактируем сообщение
+                # тройка укомплектована — закрываем и УДАЛЯЕМ пост раунда
                 claims = await he.he_bee_close_round(guild_id, rnd["id"])
                 winners = [c["user_discord_id"] for c in claims]
+                # победители уже видели свои ephemeral-подтверждения; пост
+                # с кнопкой больше не нужен — удаляем (v3.18.2)
+                await self._delete_bee_post(
+                    interaction.client, guild_id, rnd,
+                    content=message.content +
+                    f"\n\n🏆 **Пчела поймана!** Победители: "
+                    f"{_fmt_discord_ids(winners)} (+{reward} мёда каждому)")
                 try:
-                    await interaction.response.edit_message(
-                        content=message.content +
-                        f"\n\n🏆 **Пчела поймана!** Победители: "
-                        f"{_fmt_discord_ids(winners)} (+{reward} мёда каждому)",
-                        view=None)
-                except Exception as e:
-                    log.warning("bee message edit failed: %s", e)
+                    await interaction.response.defer()
+                except Exception:
+                    pass
             else:
                 await interaction.response.send_message(
                     f"Поймал! Позиция {position}/{he.HONEY_BEE_WINNERS} — "
@@ -400,26 +407,40 @@ class HoneyCog(commands.Cog):
     async def _wait_maintenance(self) -> None:
         await self.bot.wait_until_ready()
 
+    async def _delete_bee_post(self, client, guild_id: int, rnd: dict,
+                               content: str | None = None) -> None:
+        """v3.18.2: удалить пост завершённого раунда пчелы из канала.
+
+        Пост с кнопкой живёт только пока жив раунд — после завершения
+        (тройка собрана / таймаут / самовозврат) он удаляется: канал не
+        копит мёртвые сообщения с нерабочей кнопкой. Удаление — best
+        effort: сообщение может быть уже удалено (модератором/фильтром)
+        или нет прав — тогда лог-варнинг, раунд от этого не «вскрывается».
+        content (если передан) отправляется заменяющим сообщением ДО
+        удаления — финальный счёт раунда остаётся в канале.
+        """
+        try:
+            channel = client.get_channel(rnd["channel_id"])
+            if channel is None:
+                channel = await client.fetch_channel(rnd["channel_id"])
+            if content:
+                await channel.send(content)
+            msg = await channel.fetch_message(rnd["message_id"])
+            await msg.delete()
+        except Exception as e:
+            log.warning("bee post delete failed (round %s): %s", rnd.get("id"), e)
+
     async def _close_stale_bee_rounds(self, guild_id: int) -> None:
-        """Раунды пчелы старше окна — закрыть, отредактировать сообщение."""
+        """Раунды пчелы старше окна — закрыть, удалить пост из канала."""
         for rnd in await he.he_bee_stale_rounds(guild_id):
             claims = await he.he_bee_close_round(guild_id, rnd["id"])
             await he.he_bee_feed_add(
                 guild_id, "timeout", tier=rnd.get("tier") or "common",
                 amount=len(claims), round_id=rnd["id"])
-            channel = self.bot.get_channel(rnd["channel_id"])
-            if channel is None:
-                continue
-            try:
-                msg = await channel.fetch_message(rnd["message_id"])
-                if len(claims) >= he.HONEY_BEE_WINNERS:
-                    continue  # сообщение уже отредактировано клеймом кнопки
-                await msg.edit(
-                    content=msg.content +
-                    f"\n\n⌛ Раунд завершён: успели {len(claims)}/"
-                    f"{he.HONEY_BEE_WINNERS} — пчела улетела.", view=None)
-            except Exception as e:
-                log.warning("bee stale close failed: %s", e)
+            await self._delete_bee_post(
+                self.bot, guild_id, rnd,
+                content=f"⌛ Пчела улетела — успели {len(claims)}/"
+                        f"{he.HONEY_BEE_WINNERS}.")
 
     # ---------- v3.15.1: чистка вишлиста ----------
 
