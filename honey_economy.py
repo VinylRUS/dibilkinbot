@@ -565,6 +565,11 @@ async def he_lottery_last(guild_id: int) -> dict | None:
 # #15: Ставки мёдом на сектор колеса
 # ============================================================
 
+# v3.18.1: общий «расчёта нет» для he_bets_settle / he_bets_settle_stale
+BETS_NO_SETTLE = {"pool": 0, "commission": 0, "to_bank": 0,
+                  "winner_stake": 0, "payouts": []}
+
+
 async def he_bet_place(guild_id: int, user_discord_id: int, item_name: str,
                        amount: int) -> dict:
     """Поставить мёд на сектор. Списывается сразу, статус 'open'.
@@ -623,11 +628,14 @@ async def he_bets_open(guild_id: int) -> dict:
 
 
 async def he_bets_settle(guild_id: int, winner_name: str) -> dict:
-    """Расчёт ставок при победителе колеса.
+    """Расчёт ставок при победителе колеса (v3.18.1: мёд не исчезает).
 
-    Победители (ставка на имя победителя) делят 90% пула пропорционально ставке,
-    10% → общий банк сервера (решение босса). Проигравшие — статус 'lost'.
+    Победители (ставка на имя победителя) делят 90% пула пропорционально
+    ставке. ВСЁ неразыгранное — в общий банк сервера: комиссия 10%,
+    крошки целочисленного деления и (если никто не ставил на победителя)
+    весь пул — ставки проигравших уходят в банк, а не испаряются.
     Идемпотентно: расчёт по всем ставкам status='open' в одной транзакции.
+    Возвращает {bets, pool, commission, to_bank, winner_stake, payouts}.
     """
     gid = int(guild_id)
     table = _guild.guild_table(gid, "honey_bets")
@@ -637,7 +645,7 @@ async def he_bets_settle(guild_id: int, winner_name: str) -> dict:
             f"WHERE status = 'open'", ()) as cur:
             rows = await cur.fetchall()
     if not rows:
-        return {"bets": 0, "pool": 0, "commission": 0, "payouts": []}
+        return dict(BETS_NO_SETTLE, bets=0)
 
     pool = sum(int(r[3]) for r in rows)
     winners = [r for r in rows if r[2] == winner_name]
@@ -646,12 +654,14 @@ async def he_bets_settle(guild_id: int, winner_name: str) -> dict:
     winner_stake = sum(int(r[3]) for r in winners)
 
     payouts: list[dict] = []
+    paid = 0
     now = _now()
     async with _connect() as conn:
         for r in rows:
             if r[2] == winner_name:
                 share = (payout_pool * int(r[3]) // winner_stake) if winner_stake else 0
                 payouts.append({"user_discord_id": int(r[1]), "payout": int(share)})
+                paid += int(share)
                 await conn.execute(
                     f"UPDATE {table} SET status = 'won', payout = ?, settled_at = ? "
                     f"WHERE id = ? AND status = 'open'",
@@ -666,11 +676,50 @@ async def he_bets_settle(guild_id: int, winner_name: str) -> dict:
     for p in payouts:
         await _ledger_insert(guild_id, p["user_discord_id"], p["payout"],
                              reason=f"bet_win:{winner_name}")
-    if commission > 0:
-        await he_bank_deposit(guild_id, commission, reason=f"bets_commission:{winner_name}")
+    # v3.18.1: весь неразыгранный мёд — в банк: комиссия + крошки округления,
+    # а без победителей-ставок — весь пул (раньше 90% просто испарялись).
+    to_bank = pool - paid
+    if to_bank > 0:
+        await he_bank_deposit(guild_id, to_bank,
+                              reason=f"bets_settle:{winner_name}")
 
     return {"bets": len(rows), "pool": pool, "commission": commission,
-            "winner_stake": winner_stake, "payouts": payouts}
+            "to_bank": to_bank, "winner_stake": winner_stake,
+            "payouts": payouts}
+
+
+async def he_bets_settle_stale(guild_id: int) -> dict:
+    """v3.18.1: самовозврат зависших ставок.
+
+    Если есть открытые ставки, а реальный победитель колеса определён
+    ПОЗЖЕ последней из них — это ставки завершённого раунда, расчёт
+    которых не состоялся (рестарт процесса, упавшая фоновая задача,
+    бот не поднят). Рассчитываем их сейчас по тому победителю.
+
+    Вызывается при рендере /wheel (см. wheel_routes) — зависший пул
+    чистится к моменту, когда его видит человек. Идемпотентно:
+    после расчёта open-ставок не остаётся.
+    """
+    gid = int(guild_id)
+    table = _guild.guild_table(gid, "honey_bets")
+    async with _connect() as conn:
+        async with conn.execute(
+            f"SELECT MAX(created_at) FROM {table} WHERE status = 'open'") as cur:
+            row = await cur.fetchone()
+    last_open_at = row[0] if row else None
+    if not last_open_at:
+        return dict(BETS_NO_SETTLE, bets=0)
+
+    last_winner = await _db.g_get_last_real_winner(gid)
+    if not last_winner:
+        return dict(BETS_NO_SETTLE, bets=0)
+    # победитель старше ставок → ставки текущего/будущего раунда, не трогаем
+    if (last_winner.get("detected_at") or "") <= str(last_open_at):
+        return dict(BETS_NO_SETTLE, bets=0)
+
+    result = await he_bets_settle(gid, last_winner["lot_name"])
+    result["winner"] = last_winner["lot_name"]
+    return result
 
 
 async def he_bets_history(guild_id: int, user_discord_id: int | None = None,
