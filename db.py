@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import aiosqlite
 import logging
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -196,6 +197,8 @@ async def init_db() -> None:
                 "show_wishlist": "INTEGER DEFAULT 0",
                 # v3.2: когда юзер покинул Discord-сервер (NULL = активен)
                 "left_at": "TEXT",
+                # v3.17.0: день рождения юзера, формат 'MM-DD' (год не храним — приватность)
+                "birthday": "TEXT",
             }
             for col_name, col_type in new_cols.items():
                 if col_name not in existing_cols:
@@ -1331,6 +1334,82 @@ async def set_user_show_wishlist(discord_id: int, value: bool) -> bool:
         )
         await db.commit()
         return cur.rowcount > 0
+
+
+# ============================================================
+# v3.17.0: дни рождения (Stardew-style)
+# ============================================================
+
+# Валидация MM-DD с учётом длины месяца (29.02 разрешаем — високосные ДР
+# празднуем 28.02 в невисокосный год, «день сработает» на след. день в SQL-выборке)
+_BIRTHDAY_RE = re.compile(r"^(\d{2})-(\d{2})$")
+_DAYS_IN_MONTH = {1: 31, 2: 29, 3: 31, 4: 30, 5: 31, 6: 30,
+                  7: 31, 8: 31, 9: 30, 10: 31, 11: 30, 12: 31}
+MONTH_NAMES_RU = {1: "января", 2: "февраля", 3: "марта", 4: "апреля",
+                  5: "мая", 6: "июня", 7: "июля", 8: "августа",
+                  9: "сентября", 10: "октября", 11: "ноября", 12: "декабря"}
+
+
+def validate_birthday(value: str) -> str | None:
+    """Проверить формат 'MM-DD' и реалистичность дня. Возвращает нормализованное
+    значение или None если невалидно."""
+    m = _BIRTHDAY_RE.match(value or "")
+    if not m:
+        return None
+    month, day = int(m.group(1)), int(m.group(2))
+    if month < 1 or month > 12 or day < 1 or day > _DAYS_IN_MONTH.get(month, 0):
+        return None
+    return f"{month:02d}-{day:02d}"
+
+
+async def get_user_birthday(discord_id: int) -> str | None:
+    """ДР юзера в формате 'MM-DD' или None."""
+    async with _connect() as db:
+        async with db.execute(
+            "SELECT birthday FROM users WHERE discord_id = ?",
+            (discord_id,)
+        ) as cur:
+            row = await cur.fetchone()
+    return row[0] if row and row[0] else None
+
+
+async def set_user_birthday(discord_id: int, birthday: str | None) -> bool:
+    """Установить ('MM-DD') или убрать (None) ДР. Возвращает True при успехе."""
+    async with _connect() as db:
+        cur = await db.execute(
+            "UPDATE users SET birthday = ? WHERE discord_id = ?",
+            (birthday, discord_id)
+        )
+        await db.commit()
+        return cur.rowcount > 0
+
+
+async def list_guild_birthdays(guild_id: int) -> list[dict]:
+    """Все ДР юзеров гильдии (юзер должен существовать в БД и не покинуть сервер).
+
+    Сортировка «кто ближайший» считается на стороне Python (SQLite substr
+    сравнение с датой года даст головную боль с 12→01 переходом).
+    Возвращает [{discord_id, display_name, username, birthday, month, day}].
+    """
+    async with _connect() as db:
+        async with db.execute(
+            "SELECT discord_id, display_name, username, birthday FROM users "
+            "WHERE birthday IS NOT NULL AND (left_at IS NULL) "
+            "ORDER BY birthday",
+        ) as cur:
+            rows = await cur.fetchall()
+    out = []
+    for r in rows:
+        mm, dd = r[3].split("-")
+        out.append({
+            "discord_id": r[0],
+            "display_name": r[1] or r[2] or "???",
+            "username": r[2],
+            "birthday": r[3],
+            "month": int(mm),
+            "day": int(dd),
+        })
+    return out
 
 
 # === Password (v1.8.2 → v1.8.5 reinforced) ===

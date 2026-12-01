@@ -239,8 +239,13 @@ async def he_gift(guild_id: int, from_uid: int, to_uid: int, amount: int) -> dic
     """P2P-перевод мёда. Получатель получает `amount`, отправитель платит
     amount + 10% комиссии, комиссия → общий банк сервера.
 
+    v3.17.0: если сегодня ДР получателя — первый подарок этому имениннику
+    от дарителя идёт без комиссии (Stardew-style). Дедуп через honey_ledger:
+    reason='birthday_gift:{from}:{to}:{MM-DD}' за сегодня — второй подарок
+    в тот же ДР уже с комиссией.
+
     Комиссия сама душит перекидку ради фарма — доп. лимиты не вводим (скоуп).
-    Возвращает {ok, error?, commission, delivered, balance}.
+    Возвращает {ok, error?, commission, delivered, balance, birthday?}.
     """
     amount = int(amount)
     from_uid, to_uid = int(from_uid), int(to_uid)
@@ -257,18 +262,56 @@ async def he_gift(guild_id: int, from_uid: int, to_uid: int, amount: int) -> dic
     if not row:
         return {"ok": False, "error": "recipient_not_found"}
 
-    commission = max(1, int(round(amount * HONEY_GIFT_COMMISSION)))
-    total_charge = amount + commission
+    # v3.17.0: сегодня ДР получателя — и даритель ещё не дарил сегодня?
+    birthday_free = await he_birthday_gift_free(guild_id, from_uid, to_uid)
+
+    if birthday_free:
+        commission = 0
+        total_charge = amount
+    else:
+        commission = max(1, int(round(amount * HONEY_GIFT_COMMISSION)))
+        total_charge = amount + commission
     if not await _db.g_honey_spend(guild_id, from_uid, total_charge,
                                    reason=f"gift_to:{to_uid}:{amount}"):
         return {"ok": False, "error": "insufficient",
                 "balance": await _db.g_honey_balance(guild_id, from_uid)}
 
-    await _ledger_insert(guild_id, to_uid, amount, reason=f"gift_from:{from_uid}")
-    await he_bank_deposit(guild_id, commission, reason=f"gift_commission:{from_uid}->{to_uid}")
+    reason = (f"birthday_gift:{from_uid}:{to_uid}" if birthday_free
+              else f"gift_from:{from_uid}")
+    await _ledger_insert(guild_id, to_uid, amount, reason=reason)
+    if commission:
+        await he_bank_deposit(guild_id, commission, reason=f"gift_commission:{from_uid}->{to_uid}")
 
-    return {"ok": True, "commission": commission, "delivered": amount,
-            "balance": await _db.g_honey_balance(guild_id, from_uid)}
+    out = {"ok": True, "commission": commission, "delivered": amount,
+           "balance": await _db.g_honey_balance(guild_id, from_uid)}
+    if birthday_free:
+        out["birthday"] = True  # фронт покажет «праздничный подарок»
+    return out
+
+
+async def he_birthday_gift_free(guild_id: int, from_uid: int, to_uid: int) -> bool:
+    """v3.17.0: можно ли подарить без комиссии — сегодня ДР получателя
+    и этот даритель ещё не воспользовался праздничным подарком сегодня.
+
+    Дедуп — по строке honey_ledger получателя с reason
+    'birthday_gift:{from}:{to}' за сегодня (дата в reason не нужна:
+    пары больше одного раза в день быть не может, а строка в след. году
+    отфильтруется окном created_at за сегодня).
+    """
+    bd = await _db.get_user_birthday(to_uid)
+    if not bd:
+        return False
+    today = datetime.utcnow().date()
+    if bd != f"{today.month:02d}-{today.day:02d}":
+        return False
+    t_ledger = _guild.guild_table(int(guild_id), "honey_ledger")
+    reason = f"birthday_gift:{int(from_uid)}:{int(to_uid)}"
+    since = f"{today.isoformat()}T00:00:00"
+    async with _connect() as conn:
+        async with conn.execute(
+            f"SELECT 1 FROM {t_ledger} WHERE reason = ? AND created_at >= ? LIMIT 1",
+            (reason, since)) as cur:
+            return (await cur.fetchone()) is None
 
 
 # ============================================================

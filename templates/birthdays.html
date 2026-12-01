@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="{{ theme_from_request(request) }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Дни рождения · DeeBeelkin</title>
+  <link rel="icon" type="image/x-icon" href="/static/favicon.ico?v={{ commit_id }}">
+  <link rel="stylesheet" href="/static/style.css?v={{ commit_id }}">
+  <style>
+    /* v3.17.0: календарь ДР — карточки и списки на контентных токенах
+       (DS Rule 1: это контент, не стекло). */
+    .bd-hero {
+      display: flex; align-items: center; gap: 14px; flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .bd-hero-title { font-size: 1.3rem; font-weight: 800; margin: 0; }
+    .bd-today-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 12px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent);
+      font-weight: 700; font-size: 0.8rem;
+    }
+    .bd-month-grid {
+      display: grid; gap: 14px;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      align-items: start;
+    }
+    .bd-month {
+      border-radius: var(--content-radius, 16px);
+      border: 1px solid var(--content-border);
+      background: var(--content-bg);
+      padding: 16px 18px;
+    }
+    .bd-month.current { border-color: var(--accent); }
+    .bd-month-title {
+      font-size: 0.95rem; font-weight: 700; margin: 0 0 10px;
+      color: var(--text);
+    }
+    .bd-month-title .bd-month-count {
+      font-weight: 400; color: var(--text-muted); font-size: 0.75rem;
+    }
+    .bd-row {
+      display: flex; align-items: center; gap: 10px;
+      padding: 7px 0; border-bottom: 1px dashed var(--border);
+      font-size: 0.85rem;
+    }
+    .bd-row:last-child { border-bottom: none; }
+    .bd-row-date {
+      flex-shrink: 0; width: 52px; text-align: center;
+      padding: 3px 6px; border-radius: 10px;
+      background: var(--accent-soft); color: var(--accent);
+      font-weight: 700; font-size: 0.78rem;
+    }
+    .bd-row.today .bd-row-date { background: var(--accent); color: var(--accent-text); }
+    .bd-row-name {
+      flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .bd-row-name a { color: var(--text); text-decoration: none; }
+    .bd-row-name a:hover { color: var(--accent); }
+    .bd-row-eta {
+      flex-shrink: 0; color: var(--text-muted); font-size: 0.72rem;
+    }
+    .bd-row-eta.today { color: var(--accent); font-weight: 700; }
+    .bd-row-name .bd-today-tag {
+      margin-left: 6px; font-size: 0.68rem; color: var(--accent); font-weight: 700;
+    }
+    .bd-empty { color: var(--text-muted); font-size: 0.85rem; }
+  </style>
+</head>
+<body>
+  {% include "sidebar.html" %}
+
+  <main class="container">
+    <div class="bd-hero">
+      <h2 class="bd-hero-title">🎂 Дни рождения</h2>
+      {% if today_any %}
+      <span class="bd-today-pill">сегодня 🎉 — подарите мёд без комиссии</span>
+      {% endif %}
+    </div>
+
+    {% if people %}
+    {# Сортировка от «ближайшего ДР»: декабрь→…→следующий год. Месяцы, у которых
+       ДР уже прошли в этом году — в конец. #}
+    {% set ns = namespace(passed=[], upcoming=[]) %}
+    {% for b in people %}{% if b.days_until > 0 %}{% set _ = ns.upcoming.append(b) %}{% else %}{% set _ = ns.passed.append(b) %}{% endif %}{% endfor %}
+    {% set ordered = ns.upcoming + ns.passed %}
+
+    {# Группируем по месяцам в порядке «ближайший ДР сверху» #}
+    <div class="bd-month-grid">
+      {% set seen_months = [] %}
+      {% for b in ordered %}
+      {% if b.month not in seen_months %}
+      {% set _ = seen_months.append(b.month) %}
+      <div class="bd-month{% if b.days_until == 0 and b.is_today %} current{% endif %}">
+        <h3 class="bd-month-title">
+          {{ month_names[b.month]|capitalize }}
+          <span class="bd-month-count">{{ months[b.month]|length }} дн{{ 'я' if months[b.month]|length == 1 else 'ей' if months[b.month]|length in (2,3,4) else 'ей' }}</span>
+        </h3>
+        {% for p in months[b.month]|sort(attribute='day') %}
+        <div class="bd-row{% if p.is_today %} today{% endif %}">
+          <span class="bd-row-date">{{ '%02d' % p.day }}</span>
+          <span class="bd-row-name">
+            <a href="/u/{{ p.discord_id }}">{{ p.display_name }}</a>
+            {% if p.is_today %}<span class="bd-today-tag">🎂 сегодня</span>{% endif %}
+          </span>
+          <span class="bd-row-eta{% if p.is_today %} today{% endif %}">
+            {%- if p.is_today %}подарите 🍯{%- elif p.days_until == 1 %}завтра{%- else %}через {{ p.days_until }} дн.{% endif -%}
+          </span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% endfor %}
+    </div>
+
+    {% else %}
+    <article class="card">
+      <p class="bd-empty">Никто пока не указал день рождения.
+        Укажите свой в <a href="/profile" style="color: var(--accent);">настройках профиля</a> — попадёте первым.</p>
+    </article>
+    {% endif %}
+  </main>
+
+  {% include "_footer.html" %}
+</body>
+</html>
