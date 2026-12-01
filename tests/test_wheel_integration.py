@@ -43,9 +43,12 @@ def add_items(client, names):
             f"POST /api/wheel/items({n!r}) -> {r.status_code}: {r.text}")
 
 
-def spin(client, duration=1, elimination=False):
-    """Запустить спин. Возвращает JSON-тело ответа (spin_id, items, physics...)."""
-    url = "/api/wheel/spin_elimination" if elimination else "/api/wheel/spin"
+def spin(client, duration=1, elimination=True):
+    """Запустить спин (v3.18.0: только «на выбывание» — классический режим удалён).
+
+    Возвращает JSON-тело ответа (spin_id, items, physics...).
+    """
+    url = "/api/wheel/spin_elimination"
     r = client.post(url, data={"duration": duration})
     assert r.status_code == 200, f"POST {url} -> {r.status_code}: {r.text}"
     return r.json()
@@ -125,31 +128,15 @@ def test_wheel_state_endpoint(client):
     assert all(set(it.keys()) == {"id", "name", "tmdb_id", "color"} for it in body["items"])
 
 
-# === Классический спин ===
+# === v3.18.0: классический режим удалён ===
 
-def test_classic_spin(client):
-    names = ["Alpha", "Beta", "Gamma", "Delta", "Epsilon"]
-    add_items(client, names)
-
-    body = spin(client, duration=1)
-    items = body["items"]                 # порядок лотов на момент спина
-    winner_idx = body["physics"]["winner_idx"]
-    assert 0 <= winner_idx < len(items), (
-        f"winner_idx={winner_idx} вне диапазона (len={len(items)})")
-    expected_winner = items[winner_idx]
-
-    wait_spin_done(client)
-
-    # Победитель удалён из колеса, остальные на месте
-    remaining = current_items(client)
-    assert expected_winner["id"] not in {it["id"] for it in remaining}
-    assert len(remaining) == len(names) - 1
-
-    # Победитель записан в winners как confirmed
-    winners = run_async(db.g_list_winners(TEST_GUILD_ID))
-    assert len(winners) == 1, f"ожидали 1 winner, получили: {winners}"
-    assert winners[0][1] == expected_winner["name"]  # lot_name
-    assert winners[0][3] == "confirmed"              # confidence
+def test_classic_spin_endpoint_removed(client):
+    """v3.18.0: POST /api/wheel/spin (классика) больше не существует —
+    колесо всегда работает «на выбывание»."""
+    add_items(client, ["Alpha", "Beta"])
+    r = client.post("/api/wheel/spin", data={"duration": 1})
+    assert r.status_code in (404, 405), (
+        f"ожидали 404/405 (endpoint удалён), получили {r.status_code}: {r.text}")
 
 
 # === Спин на выбывание ===
@@ -190,23 +177,20 @@ def test_elimination_to_final(client):
 def test_winner_idx_matches_items_order(client):
     """Инвариант (HANDOFF, п.5): индекс из physics указывает на реально
     выбывающий/победивший элемент в порядке items, в обоих режимах."""
-    # classic: побеждает items[winner_idx]
+    # v3.18.0: классического режима нет — оба прогона «на выбывание»
     add_items(client, ["K1", "K2", "K3", "K4"])
     b = spin(client, duration=1)
-    expected = b["items"][b["physics"]["winner_idx"]]
-    wait_spin_done(client)
-    remaining_ids = {it["id"] for it in current_items(client)}
-    assert expected["id"] not in remaining_ids
-    winners = run_async(db.g_list_winners(TEST_GUILD_ID))
-    assert winners[0][1] == expected["name"]
-
-    # elimination: выбывает items[winner_idx] (победитель не записывается)
-    add_items(client, ["E1", "E2", "E3", "E4"])
-    b2 = spin(client, duration=1, elimination=True)
-    eliminated = b2["items"][b2["physics"]["winner_idx"]]
+    eliminated = b["items"][b["physics"]["winner_idx"]]
     wait_spin_done(client)
     remaining_ids = {it["id"] for it in current_items(client)}
     assert eliminated["id"] not in remaining_ids
+
+    add_items(client, ["E1", "E2", "E3", "E4"])
+    b2 = spin(client, duration=1)
+    eliminated2 = b2["items"][b2["physics"]["winner_idx"]]
+    wait_spin_done(client)
+    remaining_ids2 = {it["id"] for it in current_items(client)}
+    assert eliminated2["id"] not in remaining_ids2
 
 
 # === Конкурирующие спины ===
@@ -216,7 +200,7 @@ def test_concurrent_spin_rejected(client):
 
     spin(client, duration=3)
 
-    r = client.post("/api/wheel/spin", data={"duration": 1})
+    r = client.post("/api/wheel/spin_elimination", data={"duration": 1})
     assert r.status_code == 409, f"ожидали 409, получили {r.status_code}: {r.text}"
     assert r.json()["error_code"] == "already_spinning"
 
@@ -225,7 +209,7 @@ def test_concurrent_spin_rejected(client):
     # Lock снят — новый спин проходит
     spin(client, duration=1)
     wait_spin_done(client)
-    assert len(current_items(client)) == 3  # 5 - два победителя
+    assert len(current_items(client)) == 3  # 5 - два выбывших
 
 
 @pytest.mark.xfail(
@@ -275,7 +259,7 @@ def test_ws_two_clients_spin_events(client):
         started1 = ws1.receive_json()
         assert started1["type"] == "spin_started"
         assert started1["payload"]["spin_id"] == body["spin_id"]
-        assert started1["payload"]["mode"] == "classic"
+        assert started1["payload"]["mode"] == "elimination"
         assert started1["payload"]["physics"]["winner_idx"] == winner_idx
 
         # Опоздавший клиент подключается ВО ВРЕМЯ SPINNING → recovery:

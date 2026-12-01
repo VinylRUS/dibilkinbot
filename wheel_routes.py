@@ -563,143 +563,9 @@ async def api_load_from_watchlist(_user: dict = Depends(require_user)):
     return JSONResponse({"loaded": added, "total": len(items)})
 
 
-# === Spin (classic) — серверная физика v2.4.0 ===
-
-@router.post("/api/wheel/spin")
-async def api_spin_wheel(_user: dict = Depends(require_user), duration: int = Form(5)):
-    """Запустить спин (классический режим).
-
-    v2.4.0 — серверная физика:
-    1. Сервер генерирует параметры спина через wheel_physics.generate_spin
-       (поворот, конечный угол, winner_idx).
-    2. Шлёт WS spin_started с physics — клиенты анимируют по этим параметрам.
-    3. Через duration + 0.5с (delayed task) сервер сам определяет winner,
-       удаляет из колеса, постит в Discord/TG, шлёт spin_completed.
-    4. Lock удерживается до полного завершения (status COMPLETED + cleanup).
-
-    v3.10.0 (D): duration ограничен 3-30 сек (max(3, min(30, duration))).
-    Раньше без лимита — можно было удержать lock на часы.
-    5. Второй запрос во время SPINNING → 409 Conflict.
-
-    Нет endpoint'а /api/wheel/result — серверу не нужно от клиента результат,
-    клиент не может повлиять на winner.
-    """
-    guild_id = int(get_current_guild_id(_user))
-
-    is_test = await _is_wheel_test_mode(guild_id)
-
-    # v3.10.0 (D): ограничить duration 3-30 сек
-    duration = max(3, min(30, int(duration) if duration else 5))
-
-    async def _list_items():
-        if is_test:
-            return await db.g_list_test_wheel_items(guild_id)
-        return await db.g_list_wheel_items(guild_id, active_only=True)
-
-    lock = _wheel_spin_locks.setdefault(guild_id, asyncio.Lock())
-    if lock.locked():
-        return JSONResponse(
-            {"error": "Колесо уже крутится, дождитесь результата.",
-             "error_code": "already_spinning"},
-            status_code=409,
-        )
-
-    await lock.acquire()
-    success = False
-    try:
-        active_collection = await db.g_get_active_collection(guild_id)
-        if active_collection and not is_test:
-            return JSONResponse({
-                "error": "Идёт активный сбор фильмов. Сначала завершите его на странице /movienight — выбранные фильмы загрузятся в колесо.",
-                "error_code": "active_collection_exists",
-            }, status_code=400)
-
-        if not is_test:
-            recent_winner = await db.g_get_recent_winner(guild_id, since_minutes=60)
-            if recent_winner:
-                items_check = await db.g_list_wheel_items(guild_id, active_only=True)
-                if len(items_check) < 2:
-                    return JSONResponse({
-                        "error": f"Победитель уже определён: «{recent_winner['lot_name']}». Повторная крутка невозможна — начните новый сбор на /movienight.",
-                        "error_code": "winner_already_determined",
-                        "winner": recent_winner,
-                    }, status_code=400)
-
-        items = await _list_items()
-        if len(items) < 2:
-            return JSONResponse({"error": "need at least 2 items to spin"}, status_code=400)
-
-        spin_id = str(uuid.uuid4())[:8]
-        physics = generate_spin(
-            spin_id=spin_id,
-            items_count=len(items),
-            current_rotation=0.0,
-            duration_sec=duration,
-            mode="classic",
-            started_at_ts=time.time(),
-        )
-
-        _active_spins[spin_id] = {
-            "guild_id": guild_id,
-            "items": items,
-            "mode": "classic",
-            "is_test": is_test,
-            "duration": duration,
-            "started_at": time.time(),
-            "status": "SPINNING",
-            "physics": physics,
-        }
-
-        # v3.10: журнал активности — запуск колеса
-        try:
-            await db.g_log_activity(guild_id, "wheel_spun", _user.get("discord_id", 0),
-                                    actor_name=_user.get("username") or _user.get("display_name"))
-        except Exception:
-            pass
-
-        if is_test:
-            wheel_test_log.log_event("spin_started", {
-                "mode": "classic",
-                "spin_id": spin_id,
-                "items_before": [{"id": it["id"], "name": it["name"]} for it in items],
-                "duration_sec": duration,
-                "winner_idx": physics.winner_idx,
-                "final_rotation": physics.final_rotation,
-            })
-
-        # Шлём WS spin_started с physics — клиенты анимируют по этим параметрам
-        await ws_manager.broadcast_spin_started(
-            guild_id, spin_id, physics_to_dict(physics),
-            mode="classic",
-            items=anonymize_items(items),
-            duration=duration,
-        )
-
-        # Планируем завершение спина через duration + 0.5с буфер.
-        # Эта задача снимет lock после завершения.
-        # v3.0: Strong reference — без него asyncio.create_task может быть
-        # собран GC до завершения (см. Python docs). Лосс задачи = зависший спин.
-        task = asyncio.create_task(_delayed_complete_spin(spin_id))
-        _pending_spin_tasks.add(task)
-        task.add_done_callback(_pending_spin_tasks.discard)
-
-        success = True
-        return JSONResponse({
-            "spin_id": spin_id,
-            "items": anonymize_items(items),
-            "duration": duration,
-            "mode": "classic",
-            "is_test": is_test,
-            "physics": physics_to_dict(physics),
-        })
-    finally:
-        if not success and lock.locked():
-            # Validation failed or exception — освобождаем lock.
-            # Success path: lock освобождается в _delayed_complete_spin.
-            lock.release()
-
-
 # === Spin (elimination) — серверная физика v2.4.0 ===
+# v3.18.0: классический режим удалён — колесо всегда работает «на выбывание»
+# (кнопки выбора режима нет, POST /api/wheel/spin больше не существует).
 
 @router.post("/api/wheel/spin_elimination")
 async def api_spin_wheel_elimination(_user: dict = Depends(require_user),
@@ -798,7 +664,7 @@ async def api_spin_wheel_elimination(_user: dict = Depends(require_user),
         )
 
         # Планируем завершение — снимет lock после cleanup
-        # v3.0: Strong reference — см. комментарий в api_spin_wheel.
+        # v3.0: Strong reference — см. комментарий над _pending_spin_tasks.
         task = asyncio.create_task(_delayed_complete_spin(spin_id))
         _pending_spin_tasks.add(task)
         task.add_done_callback(_pending_spin_tasks.discard)
@@ -842,6 +708,51 @@ async def _safe_post_to_external(winner: dict, is_test: bool, spin_id: str) -> N
                 wheel_test_log.log_event("discord_notify_error", {"error": str(e)})
             except Exception:
                 pass
+
+
+async def _safe_settle_bets(guild_id: int, winner_name: str, spin_id: str) -> None:
+    """v3.18.0: расчёт ставок мёда СРАЗУ после определения победителя крутки.
+
+    Раньше ставка ждала HoneyCog.maintenance_loop (до 5 минут), а в web-only
+    запуске (бот не поднят — ког не работает) мёд не распределялся вовсе.
+    he_bets_settle идемпотентна (status='open'), поэтому дубль с когом
+    невозможен: кто первый рассчитал, второй увидит пустоту. Анонс в канал
+    мёда — через HoneyCog._announce, если бот поднят.
+    """
+    try:
+        import honey_economy as he
+        result = await he.he_bets_settle(guild_id, winner_name)
+        if not result.get("bets"):
+            return
+        _log.info("bets settled: guild=%s winner=%r bets=%d pool=%d commission=%d",
+                  guild_id, winner_name, result["bets"], result["pool"],
+                  result["commission"])
+        # догоняем маркер кога — он не будет считать повторно
+        try:
+            last = await db.g_get_last_real_winner(guild_id)
+            if last:
+                await db.g_set_setting(guild_id, "honey_bets_last_winner_id",
+                                       str(last["id"]))
+        except Exception:
+            pass
+        # анонс в канал мёда — как раньше делал HoneyCog
+        try:
+            import bot as bot_module
+            bot_inst = bot_module.get_bot_instance()
+            cog = bot_inst.get_cog("HoneyCog") if bot_inst else None
+            if cog is not None and hasattr(cog, "_announce"):
+                winners = [p["user_discord_id"] for p in result["payouts"]]
+                mentions = ", ".join(f"<@{u}>" for u in winners) if winners else "никто"
+                await cog._announce(
+                    guild_id,
+                    f"🎡 **Расчёт ставок!** Победил «{winner_name}» — пул "
+                    f"**{result['pool']} мёда**. Комиссия 10% "
+                    f"({result['commission']}) → в банк сервера. "
+                    f"Выигрыши: {mentions}")
+        except Exception as e:
+            _log.debug("bets settle announce skipped: %s", e)
+    except Exception as e:
+        _log.warning("Bets settle failed for spin %s: %s", spin_id, e)
 
 
 async def _delayed_complete_spin(spin_id: str) -> None:
@@ -979,9 +890,14 @@ async def _delayed_complete_spin(spin_id: str) -> None:
             except RuntimeError:
                 pass
 
-    # Постинг в Discord/TG — в фоновой задаче, вне finally (не должен держать lock)
+    # Постинг в Discord/TG и расчёт ставок — в фоновой задаче, вне finally
+    # (не должен держать lock)
     if actual_winner:
         asyncio.create_task(_safe_post_to_external(actual_winner, is_test, spin_id))
+        # v3.18.0: ставки рассчитываются сразу по победителю (не ждём HoneyCog)
+        if not is_test:
+            asyncio.create_task(
+                _safe_settle_bets(guild_id, actual_winner["name"], spin_id))
 
 
 # === v2.3.3: Тестовый режим колеса (только для Матки) ===

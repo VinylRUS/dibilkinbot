@@ -2686,6 +2686,24 @@ table.bets-mini th, table.bets-mini td {
   border-bottom: 1px solid var(--border);
 }
 table.bets-mini th { color: var(--text-muted); font-weight: 600; }
+/* v3.18.0: участник — ник + аватарка вместо сырого Discord-ID */
+.bets-user {
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--text); text-decoration: none;
+  max-width: 150px; min-width: 0;
+}
+.bets-user:hover { color: var(--accent); }
+.bets-user .bets-avatar {
+  width: 20px; height: 20px; border-radius: 50%; object-fit: cover;
+  flex-shrink: 0;
+}
+.bets-user span {
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+td.bets-item {
+  max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+td.bets-amount { text-align: right; white-space: nowrap; color: var(--accent); font-weight: 600; }
 
 /* Настройки профиля: магазин рамок (секция «Рамки») */
 .frame-shop-row {
@@ -2739,16 +2757,11 @@ table.bets-mini th { color: var(--text-muted); font-weight: 600; }
    Рендер — только публичный профиль (72px). Свет/тьма — через
    текущие токены/rgba, без хардкода фонов.
    ============================================================ */
-.profile-avatar-wrap[class*="frame-"]::after {
-  content: "";
-  position: absolute;
-  inset: -7px;                 /* внешнее кольцо за пределами аватара */
-  border-radius: 50%;
-  pointer-events: none;
-}
-
+.profile-avatar-wrap[class*="frame-"]::after,
+.avatar-wrap.sm[class*="frame-"]::after {
 /* 🥇 Почётный Пасечник — золотое двойное кольцо + мягкий глоу */
-.profile-avatar-wrap.frame-pasechnik::after {
+.profile-avatar-wrap.frame-pasechnik::after,
+.avatar-wrap.sm.frame-pasechnik::after {
   border: 2px solid var(--gold, #FFD700);
   box-shadow:
     0 0 0 3px rgba(255, 215, 0, 0.18),
@@ -2757,7 +2770,8 @@ table.bets-mini th { color: var(--text-muted); font-weight: 600; }
 }
 
 /* 🍯 Хранитель Улья — «текучий» янтарный градиент (мёд обтекает улей) */
-.profile-avatar-wrap.frame-keeper::after {
+.profile-avatar-wrap.frame-keeper::after,
+.avatar-wrap.sm.frame-keeper::after {
   inset: -8px;
   background: conic-gradient(from 210deg,
     #FFB703, #FFC940, #FFD060, #FFB703, #FFC940);
@@ -2770,7 +2784,8 @@ table.bets-mini th { color: var(--text-muted); font-weight: 600; }
 @keyframes frame-keeper-flow { to { transform: rotate(1turn); } }
 
 /* 🌙 Ночная Пчела — фиолетово-синий градиент + холодный глоу */
-.profile-avatar-wrap.frame-night_bee::after {
+.profile-avatar-wrap.frame-night_bee::after,
+.avatar-wrap.sm.frame-night_bee::after {
   inset: -6px;
   background: linear-gradient(135deg, var(--purple), var(--blue));
   -webkit-mask: radial-gradient(farthest-side,
@@ -2781,7 +2796,8 @@ table.bets-mini th { color: var(--text-muted); font-weight: 600; }
 }
 
 /* 🍰 Медовик — тёплое пунктирное «печёное» кольцо */
-.profile-avatar-wrap.frame-medovik::after {
+.profile-avatar-wrap.frame-medovik::after,
+.avatar-wrap.sm.frame-medovik::after {
   border: 3px dashed #D9A066;
   box-shadow: 0 0 8px rgba(217, 160, 102, 0.25);
 }
@@ -2789,12 +2805,14 @@ table.bets-mini th { color: var(--text-muted); font-weight: 600; }
 /* ⚙️ Пчела-механик (GIF) — вращающееся металлическое пунктирное
    кольцо + пчела на орбите. Анимации отключаются при
    prefers-reduced-motion (глобальный guard). */
-.profile-avatar-wrap.frame-bee_mechanic::after {
+.profile-avatar-wrap.frame-bee_mechanic::after,
+.avatar-wrap.sm.frame-bee_mechanic::after {
   border: 3px dashed #9AA8B5;
   animation: frame-mechanic-spin 14s linear infinite;
 }
 @keyframes frame-mechanic-spin { to { transform: rotate(1turn); } }
-.profile-avatar-wrap.frame-bee_mechanic::before {
+.profile-avatar-wrap.frame-bee_mechanic::before,
+.avatar-wrap.sm.frame-bee_mechanic::before {
   content: "🐝";
   position: absolute;
   inset: 0;
@@ -2814,10 +2832,37 @@ table.bets-mini th { color: var(--text-muted); font-weight: 600; }
    рамки либо статичны, либо их анимация — тоже гасим) */
 @media (prefers-reduced-motion: reduce) {
   .profile-avatar-wrap.frame-keeper::after,
+  .avatar-wrap.sm.frame-keeper::after,
   .profile-avatar-wrap.frame-bee_mechanic::after,
-  .profile-avatar-wrap.frame-bee_mechanic::before {
+  .avatar-wrap.sm.frame-bee_mechanic::after,
+  .profile-avatar-wrap.frame-bee_mechanic::before,
+  .avatar-wrap.sm.frame-bee_mechanic::before {
     animation: none;
   }
+}
+
+/* v3.18.0: дашборд — рамки в списке участников (56px аватары): кольцо
+   тоньше и инцеты меньше, чем у 72px профиля (правила ПОСЛЕ базовых,
+   иначе перекроются). */
+.avatar-wrap.sm[class*="frame-"]::after {
+  inset: -5px;
+}
+.avatar-wrap.sm.frame-keeper::after {
+  inset: -6px;
+  -webkit-mask: radial-gradient(farthest-side,
+    transparent calc(100% - 4px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side,
+    transparent calc(100% - 4px), #000 calc(100% - 3px));
+}
+.avatar-wrap.sm.frame-night_bee::after {
+  inset: -4px;
+  -webkit-mask: radial-gradient(farthest-side,
+    transparent calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side,
+    transparent calc(100% - 3px), #000 calc(100% - 2px));
+}
+.avatar-wrap.sm.frame-bee_mechanic::before {
+  font-size: 10px;
 }
 
 /* Магазин: маркер «надета» */
