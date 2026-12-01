@@ -219,7 +219,10 @@ async def test_bets_settle_commission_to_bank(client):
     result = await he.he_bets_settle(TEST_GUILD_ID, "Фильм А")
     assert result["bets"] == 3 and result["pool"] == 460
     assert result["commission"] == 46  # 10% → банк
-    assert await he.he_bank_balance(TEST_GUILD_ID) == bank_before + 46
+    # v3.18.1: в банк идёт ВСЁ неразыгранное — комиссия + крошки округления:
+    # alice 103 + bob 310 = 413, и 1 мёд (414-413) больше не испаряется
+    assert result["to_bank"] == 47
+    assert await he.he_bank_balance(TEST_GUILD_ID) == bank_before + 47
 
     # победители делят 90% пула (414) пропорционально ставке
     payout_pool = 460 - 46
