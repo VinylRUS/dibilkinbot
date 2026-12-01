@@ -563,7 +563,11 @@
       try {
         var r = await fetch('/api/honey/bee/launch', { method: 'POST' });
         var d = await r.json();
-        if (d.ok) { setHoneyStatus('bee-manual-status', true, '✓ Пчела вылетела в случайный публичный канал (ID ' + d.channel_id + ') — ловите!'); }
+        if (d.ok) {
+          // v3.18.2: если при запуске закрылись зависшие (протухшие) раунды — сообщаем
+          var recovered = d.recovered ? (' · закрыто зависших раундов: ' + d.recovered) : '';
+          setHoneyStatus('bee-manual-status', true, '✓ Пчела вылетела в случайный публичный канал (ID ' + d.channel_id + ') — ловите!' + recovered);
+        }
         else {
           var msg = ({
             'bee_already_flying': 'Пчела уже летает — раунд открыт, дождитесь его конца',

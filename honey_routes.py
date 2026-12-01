@@ -234,6 +234,11 @@ async def api_honey_bee_launch(_user: dict = Depends(require_superuser)):
                                 target_name=None)
     except Exception:
         pass
+    # v3.18.2: авто-восстановление протухших раундов — сообщаем Матке:
+    # если зависшие раунды были закрыты при запуске, в ответе recovered > 0
+    if result.get("recovered"):
+        result["message"] = (f"Закрыто зависших раундов: {result['recovered']} "
+                             "(пчела уже улетела — их окно истекло).")
     return JSONResponse(result)
 
 
