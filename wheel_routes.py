@@ -106,6 +106,21 @@ async def wheel_page(request: Request, _user: dict = Depends(require_user)):
     is_test_mode = await _is_wheel_test_mode(int(guild_id))
 
     # v3.15.1: ставки живут здесь — на странице колеса
+    # v3.18.1: самовозврат зависших ставок ДО рендера: если открытые ставки
+    # есть, а победитель уже определён позже них (прошлый раунд, расчёт не
+    # состоялся — рестарт/упавшая задача/бот не поднят) — рассчитываем их
+    # сейчас: победители получают мёд, проигравшие — в банк, пул чистится.
+    try:
+        import honey_economy as he
+        stale = await he.he_bets_settle_stale(guild_id)
+        if stale.get("bets"):
+            _log.info("stale bets settled on /wheel render: guild=%s winner=%r "
+                      "bets=%d pool=%d to_bank=%d",
+                      guild_id, stale.get("winner"), stale["bets"],
+                      stale["pool"], stale.get("to_bank", 0))
+    except Exception as e:
+        _log.warning("stale bets settle failed on /wheel render: %s", e)
+
     honey_bets = None
     try:
         import honey_economy as he
@@ -746,9 +761,9 @@ async def _safe_settle_bets(guild_id: int, winner_name: str, spin_id: str) -> No
                 await cog._announce(
                     guild_id,
                     f"🎡 **Расчёт ставок!** Победил «{winner_name}» — пул "
-                    f"**{result['pool']} мёда**. Комиссия 10% "
-                    f"({result['commission']}) → в банк сервера. "
-                    f"Выигрыши: {mentions}")
+                    f"**{result['pool']} мёда**. Выигрыши: {mentions}. "
+                    f"Остальное ({result.get('to_bank', result['commission'])}) — "
+                    f"в банк сервера.")
         except Exception as e:
             _log.debug("bets settle announce skipped: %s", e)
     except Exception as e:
