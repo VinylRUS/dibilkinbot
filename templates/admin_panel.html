@@ -452,6 +452,23 @@
           {% endif %}
         </article>
 
+        {# — v3.18.0: баланс мёда участника — только Матка — #}
+        <article class="card" style="padding:16px;">
+          <h3 style="margin:0 0 10px;">🍯 Баланс участника</h3>
+          <p style="color:var(--text-muted);font-size:0.78rem;margin:6px 0 8px;">
+            Начислить или списать мёд у конкретного участника (приз вручную, компенсация, штраф).
+            Запись попадает в его «последние операции» на /honey, с вашей пометкой
+            «admin: причина». Списание не может увести баланс в минус.
+          </p>
+          <form class="honey-admin-form" onsubmit="return userAdjust(event)">
+            <input type="number" name="discord_id" placeholder="Discord ID участника" required>
+            <input type="number" name="delta" placeholder="+100 / -50" required>
+            <input type="text" name="reason" placeholder="Причина (приз, компенсация…)">
+            <button class="btn-primary" type="submit" style="font-size:0.82rem;padding:7px 14px;">Применить</button>
+          </form>
+          <div id="user-balance-status" style="font-size:0.8rem;margin-top:8px;min-height:1.2em;"></div>
+        </article>
+
       </div>
     </div>
     {% endif %}{# end if user.is_superuser #}
@@ -518,6 +535,24 @@
       var d = await postForm('/api/honey/bank/adjust', e.target);
       if (d.ok) { setHoneyStatus('bank-status', true, 'Банк: ' + d.balance + ' 🍯 (Δ ' + d.delta + ')'); setTimeout(function () { location.reload(); }, 1200); }
       else { setHoneyStatus('bank-status', false, ({ 'insufficient bank': 'В банке недостаточно мёда' })[d.error] || ('Ошибка: ' + d.error)); }
+      return false;
+    }
+
+    // v3.18.0: управление балансом мёда участника (только Матка)
+    async function userAdjust(e) {
+      e.preventDefault();
+      var d = await postForm('/api/honey/user/adjust', e.target);
+      if (d.ok) {
+        setHoneyStatus('user-balance-status', true, '✓ Новый баланс: ' + d.balance + ' 🍯 (Δ ' + (d.delta > 0 ? '+' : '') + d.delta + ')');
+        e.target.reset();
+      } else {
+        var msg = ({
+          'user not found': 'Участник не найден — проверьте Discord ID',
+          'insufficient': 'У участника недостаточно мёда для списания',
+          'delta must be non-zero': 'Δ не может быть нулём'
+        })[d.error] || ('Ошибка: ' + d.error);
+        setHoneyStatus('user-balance-status', false, msg);
+      }
       return false;
     }
 

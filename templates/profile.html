@@ -38,18 +38,20 @@
 
     /* === Секции: нумерованные + accent-полоска === */
     .profile-section { scroll-margin-top: 84px; margin-bottom: 24px; }
-    /* v3.18.0: компактность — секции в две колонки (меньше скролла).
-       Плашки уже не растягиваются на весь экран: 2 колонки на десктопе,
-       1 — на узких. Высоты независимы (align-items: start). */
+    /* v3.18.0: «панели сдвигаются под содержимое» — masonry вместо grid:
+       короткие секции подтягиваются вверх, огромных пустых дыр под
+       высокими карточками больше нет. Порядок: колонка заполняется
+       сверху вниз, потом вторая (для настроек порядок не критичен). */
     .profile-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 8px 16px;
-      align-items: start;
+      column-count: 2;
+      column-gap: 16px;
     }
-    .profile-grid .profile-section { margin-bottom: 0; }
+    .profile-grid .profile-section {
+      break-inside: avoid;
+      margin-bottom: 16px;
+    }
     @media (max-width: 900px) {
-      .profile-grid { grid-template-columns: 1fr; }
+      .profile-grid { column-count: 1; }
     }
     .section-head {
       display: flex; align-items: center; gap: 8px; margin-bottom: 10px;
@@ -125,18 +127,23 @@
     .steam-validation { font-size: 0.8rem; margin: -4px 0 10px; min-height: 16px; }
 
     /* === Вишлист (переиспользуем старые классы + компактность) === */
-    .watchlist-add-form { display: flex; gap: 8px; margin-bottom: 12px; }
+    /* v3.18.0: кнопка «Добавить» больше не сжимается и не обрезается —
+       input'у разрешено сжиматься (min-width: 0), кнопке запрещено
+       (flex-shrink: 0) + нормальная высота (padding 8px 18px ≈ высота input);
+       на узкой колонке форма переносится на вторую строку. */
+    .watchlist-add-form { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
     .watchlist-add-form input {
-      flex: 1; padding: 8px 12px; background: var(--bg);
+      flex: 1 1 140px; min-width: 0; padding: 8px 12px; background: var(--bg);
       border: 1px solid var(--border); border-radius: 6px;
       color: var(--text); font-size: 0.88rem;
     }
     .watchlist-add-form input:focus { outline: none; border-color: var(--accent); }
     .watchlist-add-form button {
       background: var(--accent); color: var(--accent-text); border: none;
-      padding: 0 14px; border-radius: 6px; cursor: pointer; font-weight: 600;
+      padding: 8px 18px; border-radius: 6px; cursor: pointer; font-weight: 600;
       font-size: 0.86rem; white-space: nowrap;
       display: inline-flex; align-items: center; gap: 5px;
+      flex-shrink: 0;
     }
     .watchlist-add-form button:hover { background: var(--accent-hover); }
     .watchlist-add-form button img { width: 14px; height: 14px; }
@@ -213,6 +220,15 @@
       font-size: 0.84rem;
     }
     .btn-public-link img { width: 14px; height: 14px; }
+
+    /* === v3.18.0: клик по быстрой навигации — панель «подмигивает» акцентом === */
+    @keyframes section-focus-pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 183, 3, 0); }
+      50%      { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 16px 3px var(--accent); }
+    }
+    .profile-section.section-focus .card {
+      animation: section-focus-pulse 0.85s ease-in-out 3;
+    }
 
     /* === Mobile === */
     @media (max-width: 640px) {
@@ -696,12 +712,20 @@
     }
 
     // === Sticky-nav: smooth scroll + scrollspy ===
+    // v3.18.0: клик не просто скроллит — панель подсвечивается по краям
+    // плавным подмигиванием акцентом (2.5 с), чтобы глаз нашёл её.
     const navItems = document.querySelectorAll('.profile-nav-item');
     navItems.forEach(item => {
       item.addEventListener('click', (e) => {
         e.preventDefault();
         const target = document.getElementById(item.dataset.target);
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (!target) return;
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        target.classList.remove('section-focus');
+        void target.offsetWidth;  // перезапуск анимации при повторном клике
+        target.classList.add('section-focus');
+        clearTimeout(target._focusTimer);
+        target._focusTimer = setTimeout(() => target.classList.remove('section-focus'), 2800);
       });
     });
     const spyObserver = new IntersectionObserver((entries) => {

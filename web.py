@@ -881,13 +881,24 @@ async def dashboard(request: Request, _user: dict = Depends(require_user)):
             "watchlist_added": "добавил(а) в вишлист",
             "watched": "посмотрел(а) фильм",
             "login": "заходил(а) в панель",
+            # v3.18.0: мёд-операции — человекочитаемые, вместо сырых
+            # ключей «honey_bee_manual «15538…»» на дашборде.
+            "honey_gift": "подарил(а) мёд",
+            "honey_bee_manual": "выпустил(а) пчелу",
+            "honey_bank_adjust": "скорректировал(а) банк мёда",
+            "honey_clan_created": "создал(а) гильдию",
+            "honey_admin_adjust": "изменил(а) баланс мёда",
         }
         raw_activity = await db.g_list_activity(guild_id, limit=15, days=7)
         for ev in raw_activity:
             label = _ACTION_LABELS.get(ev["event_type"], ev["event_type"])
-            action = label
-            if ev.get("target_name"):
-                action = f"{label} «{ev['target_name']}»"
+            # v3.18.0: сырые числовые target'ы (ID каналов из старых записей
+            # honey_bee_manual, ID юзеров из старых honey_gift) не показываем —
+            # «выпустил(а) пчелу» без «1553834041768828256».
+            target = ev.get("target_name")
+            if target and str(target).isdigit():
+                target = None
+            action = f"{label} «{target}»" if target else label
             admin_activity.append({
                 "discord_id": ev["actor_discord_id"],
                 "username": ev["actor_name"],
@@ -997,13 +1008,23 @@ async def dashboard(request: Request, _user: dict = Depends(require_user)):
         "watchlist_added": "добавил(а) в вишлист",
         "watched": "посмотрел(а) фильм",
         "login": "заходил(а) в панель",
+        # v3.18.0: мёд-операции — те же человекочитаемые метки, что в админ-ленте
+        "honey_gift": "подарил(а) мёд",
+        "honey_bee_manual": "выпустил(а) пчелу",
+        "honey_bank_adjust": "скорректировал(а) банк мёда",
+        "honey_clan_created": "создал(а) гильдию",
+        "honey_admin_adjust": "изменил(а) баланс мёда",
     }
     following_feed = []
     if user_discord_id:
         try:
             for ev in await db.g_following_feed(guild_id, user_discord_id, limit=10):
                 label = _FEED_LABELS.get(ev["event_type"], ev["event_type"])
-                action = f"{label} «{ev['target_name']}»" if ev.get("target_name") else label
+                # v3.18.0: сырые числовые ID в target'ах не показываем (см. выше)
+                target = ev.get("target_name")
+                if target and str(target).isdigit():
+                    target = None
+                action = f"{label} «{target}»" if target else label
                 following_feed.append({
                     "discord_id": ev["actor_discord_id"],
                     "username": ev["actor_name"],
