@@ -150,6 +150,8 @@
       font-weight: 600;
       color: var(--text);
       font-size: 0.92rem;
+      /* v3.18.0: длинные названия — эллипсис, полный текст в title */
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
 
     .progress-bar {

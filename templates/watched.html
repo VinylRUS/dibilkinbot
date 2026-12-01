@@ -60,6 +60,8 @@
       font-weight: 600;
       color: var(--text);
       font-size: 0.95rem;
+      /* v3.18.0: длинные названия не рвут раскладку — эллипсис */
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .watched-title.editing {
       background: var(--bg);

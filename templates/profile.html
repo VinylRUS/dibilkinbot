@@ -38,6 +38,19 @@
 
     /* === Секции: нумерованные + accent-полоска === */
     .profile-section { scroll-margin-top: 84px; margin-bottom: 24px; }
+    /* v3.18.0: компактность — секции в две колонки (меньше скролла).
+       Плашки уже не растягиваются на весь экран: 2 колонки на десктопе,
+       1 — на узких. Высоты независимы (align-items: start). */
+    .profile-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px 16px;
+      align-items: start;
+    }
+    .profile-grid .profile-section { margin-bottom: 0; }
+    @media (max-width: 900px) {
+      .profile-grid { grid-template-columns: 1fr; }
+    }
     .section-head {
       display: flex; align-items: center; gap: 8px; margin-bottom: 10px;
     }
@@ -164,7 +177,11 @@
     }
     .pin-chip:hover { border-color: var(--accent); }
     .pin-chip input { accent-color: var(--accent); margin: 0; width: 14px; height: 14px; }
-    .pin-chip-name { font-size: 0.8rem; color: var(--text); }
+    .pin-chip-name {
+      font-size: 0.8rem; color: var(--text);
+      /* v3.18.0: длинные названия ачивок не распирают чип */
+      max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
     .pin-chip.selected { border-color: var(--accent); background: var(--accent-soft); }
     .pin-preview {
       display: flex; gap: 10px; flex-wrap: wrap;
@@ -215,7 +232,6 @@
 
   <main class="container">
     <h1 class="profile-title">Профиль</h1>
-
     {# === Sticky-навигация по секциям === #}
     <nav class="profile-nav" aria-label="Разделы профиля">
       <a href="#sec-profile" class="profile-nav-item active" data-target="sec-profile">
@@ -246,6 +262,8 @@
       </a>
     </nav>
 
+    {# v3.18.0: две колонки — компактнее, меньше скролла #}
+    <div class="profile-grid">
     {# === 01 Профиль === #}
     <section class="profile-section" id="sec-profile">
       <div class="section-head">
@@ -414,6 +432,9 @@
                   <button class="wl-del-btn" onclick="deleteWatchlistItem({{ w_id }})" title="Удалить" aria-label="Удалить">×</button>
                 {% else %}
                   <span class="badge confirmed" style="font-size: 0.7rem;">просмотрен</span>
+                  {# v3.18.0: просмотренный фильм можно убрать вручную — не ждать
+                     авточистки через 7 дней (DELETE API уже разрешал, UI не давал). #}
+                  <button class="wl-del-btn" onclick="deleteWatchlistItem({{ w_id }})" title="Убрать из вишлиста" aria-label="Убрать">×</button>
                 {% endif %}
               </div>
             </div>
@@ -529,7 +550,9 @@
           В сам день рождения друзья смогут подарить вам мёд <b>без комиссии</b>.
         </p>
         <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <select id="bd-month" style="max-width:170px;">
+          {# v3.18.0: нативные select'ы (data-native-select) — кастомный
+             дропдаун прыгал анимацией и мешал выбрать месяц/день. #}
+          <select id="bd-month" data-native-select style="max-width:170px;">
             <option value="">— месяц —</option>
             <option value="01">января</option><option value="02">февраля</option>
             <option value="03">марта</option><option value="04">апреля</option>
@@ -538,7 +561,7 @@
             <option value="09">сентября</option><option value="10">октября</option>
             <option value="11">ноября</option><option value="12">декабря</option>
           </select>
-          <select id="bd-day" style="max-width:110px;">
+          <select id="bd-day" data-native-select style="max-width:110px;">
             <option value="">— день —</option>
             {% for d in range(1, 32) %}
             <option value="{{ '%02d' % d }}">{{ d }}</option>
@@ -552,6 +575,7 @@
         <div id="bd-status" class="hint" style="margin-top:10px; min-height:1.2em; font-size:0.8rem;"></div>
       </article>
     </section>
+    </div>
   </main>
 
   <script>
