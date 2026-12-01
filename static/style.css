@@ -2759,6 +2759,13 @@ td.bets-amount { text-align: right; white-space: nowrap; color: var(--accent); f
    ============================================================ */
 .profile-avatar-wrap[class*="frame-"]::after,
 .avatar-wrap.sm[class*="frame-"]::after {
+  content: "";
+  position: absolute;
+  inset: -7px;                 /* внешнее кольцо за пределами аватара */
+  border-radius: 50%;
+  pointer-events: none;
+}
+
 /* 🥇 Почётный Пасечник — золотое двойное кольцо + мягкий глоу */
 .profile-avatar-wrap.frame-pasechnik::after,
 .avatar-wrap.sm.frame-pasechnik::after {
