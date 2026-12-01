@@ -261,13 +261,23 @@ async def check_all_guilds_once() -> None:
 
 
 async def modrinth_monitor_loop() -> None:
-    """Фоновый цикл: раз в 30 минут проверяет подписки на новые версии."""
+    """Фоновый цикл: раз в 30 минут проверяет подписки на новые версии.
+
+    v3.18.0: тумблер «Интеграция Modrinth» в админке → Фичи. Пока выключен —
+    цикл живёт, но пропускает проверки (чтобы мгновенно возобновиться при
+    включении, без рестарта бота).
+    """
     log.info("Modrinth monitor started (interval=%ds)", POLL_INTERVAL_SECONDS)
     await asyncio.sleep(FIRST_CHECK_DELAY)
 
     while True:
         try:
-            await check_all_guilds_once()
+            import db
+            v = await db.get_setting("modrinth_enabled")
+            if (v or "1") == "1":
+                await check_all_guilds_once()
+            else:
+                log.debug("Modrinth disabled in adminpanel — skipping check cycle")
         except asyncio.CancelledError:
             log.info("Modrinth monitor cancelled")
             return

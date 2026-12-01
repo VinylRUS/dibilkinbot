@@ -7,6 +7,18 @@
   <link rel="icon" type="image/x-icon" href="/static/favicon.ico?v={{ commit_id }}">
   <link rel="stylesheet" href="/static/style.css?v={{ commit_id }}">
   <style>
+    /* v3.18.0: флэш «Сохранено» после POST из админки — остаёмся на той же вкладке */
+    .admin-saved-flash {
+      display: inline-block;
+      margin: 0 0 12px;
+      padding: 7px 14px;
+      border-radius: 10px;
+      background: var(--green-soft, rgba(76, 175, 80, 0.12));
+      color: var(--green);
+      font-size: 0.84rem;
+      font-weight: 600;
+      border: 1px solid var(--green);
+    }
     .admin-tabs {
       display: flex;
       gap: 4px;
@@ -290,7 +302,8 @@
 
     {# === Вкладка Токены === #}
     <div class="tab-content {% if active_tab == 'tokens' %}active{% endif %}" id="tab-tokens">
-      <form method="post" action="/tokens">
+      {# v3.18.0: POST на /adminpanel/tokens — раньше кидало на standalone /tokens?saved=1 #}
+      <form method="post" action="/adminpanel/tokens">
         {% for key, label in tokens %}
         <div class="token-row">
           <label>{{ label }}</label>
@@ -305,7 +318,8 @@
 
     {# === Вкладка Каналы === #}
     <div class="tab-content {% if active_tab == 'channels' %}active{% endif %}" id="tab-channels">
-      <form method="post" action="/channels">
+      {# v3.18.0: POST на /adminpanel/channels — раньше кидало на standalone /channels?saved=1 #}
+      <form method="post" action="/adminpanel/channels">
         {% for key, label in channels %}
         <div class="channel-row">
           <label>{{ label }}</label>
@@ -318,7 +332,12 @@
 
     {# === Вкладка Фичи === #}
     <div class="tab-content {% if active_tab == 'features' %}active{% endif %}" id="tab-features">
-      <form method="post" action="/features">
+      {# v3.18.0: POST на /adminpanel/features — багфикс: раньше кидало
+         с /adminpanel?tab=features на standalone /features?saved=1. #}
+      {% if request.query_params.get('saved') %}
+      <div class="admin-saved-flash" data-testid="admin-saved-flash">✓ Сохранено</div>
+      {% endif %}
+      <form method="post" action="/adminpanel/features">
         {% for key, label, default in features %}
         <div class="feature-row">
           <label for="feat-{{ key }}">{{ label }}</label>

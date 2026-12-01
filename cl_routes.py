@@ -18,15 +18,31 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 import cl_cache
 import cl_data
+import db
 from deps import JSONResponse, require_superuser, templates
 
 log = logging.getLogger(__name__)
 router = APIRouter()
+
+
+async def _require_cl_enabled() -> None:
+    """v3.18.0: тумблер ChaosLedger (cl_ws_enabled) в админке → Фичи.
+
+    Выключенный модуль прячет иконку Ledger из сайдбара и закрывает
+    страницу /ledger и весь /api/ledger/* (404). WS-туннель отклоняет
+    подключения отдельно (cl_ws.py, ещё с v3.14).
+    """
+    v = await db.get_setting("cl_ws_enabled")
+    if (v or "0") != "1":
+        raise HTTPException(status_code=404, detail="ChaosLedger disabled")
+
+
+router = APIRouter(dependencies=[Depends(_require_cl_enabled)])
 
 
 def _gid(user: dict) -> int:
