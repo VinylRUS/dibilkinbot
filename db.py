@@ -4002,7 +4002,11 @@ async def g_log_activity(guild_id: int, event_type: str, actor_discord_id: int,
     """v3.10: Записать событие в guild activity_log (персистентно, не сбрасывается при рестарте).
 
     event_type: achievement_granted | collection_started | wheel_spun | quote_added |
-                steam_linked | watchlist_added | watched | login
+                steam_linked | watchlist_added | watched | login |
+                honey_gift | honey_bee_manual | honey_bank_adjust |
+                honey_clan_created | honey_admin_adjust (v3.18.0)
+    target_name: ЧЕЛОВЕОЧИТАЕМОЕ имя цели (ник получателя, название гильдии,
+                причина корректировки). Сырые Discord-ID/каналы не пишем.
     """
     from datetime import datetime
     table = _guild.guild_table(guild_id, "activity_log")
