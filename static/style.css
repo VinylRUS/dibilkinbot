@@ -2872,6 +2872,47 @@ td.bets-amount { text-align: right; white-space: nowrap; color: var(--accent); f
   font-size: 10px;
 }
 
+/* ============================================================
+   v3.19.0: загружаемые рамки-оверлеи (файл + CSS-слой эффектов)
+   <img class="frame-overlay"> кладётся поверх аватара в обёртке;
+   центр файла прозрачный (художник), панель масштабирует 1:1-квадрат.
+   Эффекты (глоу/hue/пульсация) — inline style от метаданных рамки
+   (filter: drop-shadow/hue-rotate), класс .frame-overlay-pulse — ниже.
+   ============================================================ */
+.avatar-wrap .frame-overlay {
+  position: absolute;
+  inset: -7px;                /* bleed ~10%: глоу/детали за краем аватара */
+  width: calc(100% + 14px);
+  height: calc(100% + 14px);
+  object-fit: contain;        /* 1:1 файл поверх круглого аватара */
+  pointer-events: none;
+  z-index: 2;                 /* поверх аватара, под бейджами (z=3+) */
+}
+.avatar-wrap.sm .frame-overlay {  /* 56px дашборд — как у CSS-рамок */
+  inset: -5px;
+  width: calc(100% + 10px);
+  height: calc(100% + 10px);
+}
+.frame-overlay-pulse {            /* пульсация свечения (метаданные рамки) */
+  animation: frameOverlayPulse 2.4s ease-in-out infinite;
+}
+@keyframes frameOverlayPulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50%      { transform: scale(1.04); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .frame-overlay-pulse { animation: none; }
+}
+
+/* v3.19.0: превью рамки в магазине (32px мини-оверлей в строке) */
+.frame-shop-preview {
+  width: 32px;
+  height: 32px;
+  vertical-align: -12px;
+  margin-right: 8px;
+  pointer-events: none;
+}
+
 /* Магазин: маркер «надета» */
 .frame-shop-tag.frame-equipped {
   background: var(--accent-soft);

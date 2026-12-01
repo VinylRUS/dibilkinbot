@@ -55,6 +55,15 @@ templates.env.globals['commit_id'] = _get_git_commit_id()
 templates.env.globals['bot_version_with_commit'] = f"{_get_bot_version()}({_get_git_commit_id()})"
 # v3.4: avatar_url function for templates — serves from local cache
 templates.env.globals['avatar_url'] = lambda discord_id: f"/avatars/{int(discord_id)}" if discord_id else "/static/icons/user.png"
+# v3.19.0: CSS-эффекты загруженной рамки (глоу/hue) — для <img>-оверлея
+# в магазине/профиле; метаданные эффектов идут из каталога косметики.
+def _frame_effect_css(effects: dict | None) -> str:
+    try:
+        import cosmetics
+        return cosmetics.effect_css(cosmetics.normalize_effects(effects))
+    except Exception:
+        return ""
+templates.env.globals['frame_effect_css'] = _frame_effect_css
 
 
 # v2.0.4: Глобальный handler для 422 — FastAPI по умолчанию возвращает {detail: [{loc, msg, type, ...}]}
@@ -923,11 +932,22 @@ async def dashboard(request: Request, _user: dict = Depends(require_user)):
     # Обогащаем Discord статусами
     # v3.18.0: рамки аватара — как на публичном профиле. Одним запросом
     # (he_frames_all), чтобы не дёргать БД 22 раза.
+    # v3.19.0: для загруженных файловых рамок достаём метаданные каталога
+    # (file_url + эффекты) — одним проходом по каталогу гильдии.
     try:
         import honey_economy as _he_frames
         frames_map = await _he_frames.he_frames_all(guild_id)
+        import cosmetics as _cosm
+        cat = {f["key"]: f for f in await _cosm.catalog_list(guild_id)}
         for m in active_members:
             m["frame"] = frames_map.get(m["discord_id"])
+            entry = cat.get(m["frame"]) if m["frame"] else None
+            if entry is not None and entry.get("file_url"):
+                # файловая рамка: ключ не даёт CSS-класс — рендер <img>-оверлеем
+                m["frame"] = None
+                m["frame_file"] = entry["file_url"]
+                m["frame_style"] = _cosm.effect_css(entry["effects"])
+                m["frame_pulse"] = bool(entry["effects"].get("pulse"))
     except Exception as e:
         import logging
         logging.getLogger("dashboard").warning("member frames failed: %s", e)
@@ -1395,6 +1415,7 @@ async def admin_panel_page(request: Request, _user: dict = Depends(require_admin
     honey_clans = []
     honey_bank = None
     honey_bank_log = []
+    frames_catalog_admin = []
     if is_superuser:
         try:
             import honey_economy as he
@@ -1404,6 +1425,13 @@ async def admin_panel_page(request: Request, _user: dict = Depends(require_admin
         except Exception as e:
             import logging
             logging.getLogger("adminpanel").warning("honey admin context failed: %s", e)
+        # v3.19.0: каталог рамок для карточки «Рамки» (legacy + загруженные)
+        try:
+            import cosmetics as _cosm
+            frames_catalog_admin = await _cosm.catalog_list(guild_id)
+        except Exception as e:
+            import logging
+            logging.getLogger("adminpanel").warning("frames catalog admin failed: %s", e)
 
     # v3.3: latest commit info for self-update button (только для Матки)
     current_version = None
@@ -1436,6 +1464,7 @@ async def admin_panel_page(request: Request, _user: dict = Depends(require_admin
         "honey_clans": honey_clans,
         "honey_bank": honey_bank,
         "honey_bank_log": honey_bank_log,
+        "frames_catalog_admin": frames_catalog_admin,
     })
 
 
@@ -2387,6 +2416,28 @@ async def profile_page(request: Request, _user: dict = Depends(require_user)):
         try:
             import honey_economy as he
             frames = await he.he_frames_catalog(guild_id, discord_id)
+            # v3.19.0: в каталог магазина добавляются загруженные рамки
+            # (файл-оверлеи) — покупка через те же роуты honey, т.к.
+            # владение/цены живут в user_cosmetics как у legacy.
+            import cosmetics as _cosm
+            owned_f = set(frames.get("owned", {}).get("frame", []))
+            owned_g = set(frames.get("owned", {}).get("gif_frame", []))
+            equipped = frames.get("equipped")
+            for entry in await _cosm.catalog_list(guild_id):
+                if entry["kind"] == "legacy_css":
+                    continue  # уже в frames/gif_frames из словарей
+                item = {
+                    "key": entry["key"], "name": entry["name"],
+                    "cost": entry["cost"],
+                    "owned": entry["key"] in owned_f or entry["key"] in owned_g,
+                    "equipped": entry["key"] == equipped,
+                    "file_url": entry["file_url"],
+                    "effects": entry["effects"],
+                }
+                # animated → в GIF-секцию, static → в обычные
+                bucket = (frames["gif_frames"] if entry["kind"] == "animated"
+                          else frames["frames"])
+                bucket.append(item)
         except Exception as e:
             import logging
             logging.getLogger("profile").warning("frames catalog failed: %s", e)
@@ -2582,13 +2633,25 @@ async def public_profile_page(
 
     # v3.16.0: надетая рамка аватара цели — косметика за мёд, видна всем.
     # Серверное состояние (honey_user_frame), не кука — см. api_honey_frame_equip.
+    # v3.19.0: гард больше не хардкод-список из 5 CSS-рамок — ключ валиден,
+    # если он есть в каталоге (legacy FRAMES/GIF_FRAMES или загруженный
+    # файл-оверлей). Для файловых рамок отдаём file_url + CSS-эффекты.
     target_frame = None
+    target_frame_file = None      # URL оверлея (<img>) загруженной рамки
+    target_frame_style = None     # inline CSS эффектов (filter)
+    target_frame_pulse = False    # класс пульсации свечения
     try:
         import db as _db
         target_frame = await _db.g_frame_get(guild_id, target_discord_id)
-        if target_frame not in ("pasechnik", "keeper", "night_bee", "medovik",
-                                "bee_mechanic"):
-            target_frame = None  # неизвестный ключ — не рендерим
+        if target_frame is not None:
+            import cosmetics
+            entry = await cosmetics.catalog_get(guild_id, target_frame)
+            if entry is None:
+                target_frame = None  # неизвестный ключ — не рендерим
+            elif entry.get("file_url"):
+                target_frame_file = entry["file_url"]
+                target_frame_style = cosmetics.effect_css(entry["effects"])
+                target_frame_pulse = bool(entry["effects"].get("pulse"))
     except Exception as e:
         import logging
         logging.getLogger("profile").warning("frame get profile failed: %s", e)
@@ -2645,6 +2708,9 @@ async def public_profile_page(
         "honey": honey,
         "honey_level": honey_level,
         "target_frame": target_frame,
+        "target_frame_file": target_frame_file,
+        "target_frame_style": target_frame_style,
+        "target_frame_pulse": target_frame_pulse,
         "target_birthday": target_birthday,
         "today_mmdd": datetime.utcnow().strftime("%m-%d"),
         "gift_commission": gift_commission,

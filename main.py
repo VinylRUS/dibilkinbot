@@ -23,6 +23,15 @@ from web import app
 import honey_routes  # noqa: E402
 app.include_router(honey_routes.router)
 
+# v3.19.0: косметика-рамки — изолированный модуль (/api/cosmetics/* + /frames/*).
+# Падение/выключение модуля не роняет остальной бот (import в try — как
+# тумблеры интеграций): без него legacy-CSS-рамки работают как раньше.
+try:
+    import cosmetics_routes  # noqa: E402
+    app.include_router(cosmetics_routes.router)
+except Exception as _e:  # pragma: no cover - защита изоляции модуля
+    logging.getLogger("main").warning("cosmetics module disabled: %s", _e)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",

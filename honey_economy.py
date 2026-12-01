@@ -1172,14 +1172,39 @@ async def he_frames_catalog(guild_id: int, user_discord_id: int) -> dict:
             "equipped": equipped}
 
 
+async def _frame_catalog_entry(guild_id: int, frame_key: str) -> tuple[str, int] | None:
+    """v3.19.0: запись каталога рамки → (cosmetic_type, cost) или None.
+
+    Legacy-рамки — из словарей FRAMES/GIF_FRAMES (без БД); загруженные —
+    из guild-каталога honey_frame_catalog (kind static/animated)."""
+    if frame_key in GIF_FRAMES:
+        return "gif_frame", GIF_FRAME_COST
+    if frame_key in FRAMES:
+        return "frame", FRAME_COST
+    try:
+        import cosmetics
+        entry = await cosmetics.catalog_get(guild_id, frame_key)
+        if entry is not None and entry.get("kind") in ("static", "animated"):
+            return ("gif_frame" if entry["kind"] == "animated" else "frame",
+                    entry["cost"])
+    except Exception:
+        pass  # модуль косметики выключен — живём на legacy-словарях
+    return None
+
+
 async def he_frame_buy(guild_id: int, user_discord_id: int, frame_key: str,
                        gif: bool = False) -> dict:
-    """Купить рамку через generic g_cosmetic_buy(type=frame/gif_frame)."""
-    cosmetic_type = "gif_frame" if gif else "frame"
-    catalog = GIF_FRAMES if gif else FRAMES
-    if frame_key not in catalog:
+    """Купить рамку через generic g_cosmetic_buy(type=frame/gif_frame).
+
+    v3.19.0: кроме legacy-словарей принимает загруженные рамки
+    (каталог cosmetics: kind static → frame, animated → gif_frame);
+    цена — из каталога (поле cost при загрузке), не константы."""
+    entry = await _frame_catalog_entry(guild_id, frame_key)
+    if entry is None:
         return {"ok": False, "error": "unknown_frame"}
-    cost = GIF_FRAME_COST if gif else FRAME_COST
+    cosmetic_type, cost = entry
+    if gif and cosmetic_type != "gif_frame":
+        return {"ok": False, "error": "not_gif_frame"}
     return await _db.g_cosmetic_buy(guild_id, user_discord_id, cosmetic_type,
                                     frame_key, cost)
 
@@ -1190,14 +1215,16 @@ async def he_frame_equip(guild_id: int, user_discord_id: int,
 
     frame_key=None (или "none" на уровне роута) — снять. Возвращает
     {ok, equipped, error?} — equipped: надетый ключ или None.
+    v3.19.0: неизвестный ключ проверяется и по каталогу загруженных рамок.
     """
     uid = int(user_discord_id)
     if frame_key is None:
         await _db.g_frame_set(guild_id, uid, None)
         return {"ok": True, "equipped": None}
-    if frame_key not in FRAMES and frame_key not in GIF_FRAMES:
+    entry = await _frame_catalog_entry(guild_id, frame_key)
+    if entry is None:
         return {"ok": False, "error": "unknown_frame"}
-    cosmetic_type = "gif_frame" if frame_key in GIF_FRAMES else "frame"
+    cosmetic_type = entry[0]
     if not await _db.g_cosmetic_is_owned(guild_id, uid, cosmetic_type, frame_key):
         return {"ok": False, "error": "not_owned"}
     await _db.g_frame_set(guild_id, uid, frame_key)
