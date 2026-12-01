@@ -274,22 +274,37 @@ class HoneyCog(commands.Cog):
 
         Та же механика, что у автоматического раунда: случайный ПУБЛИЧНЫЙ
         текстовый канал (виден всем — справедливость), обычные призы.
-        Блокируется только наличием открытого раунда прямо сейчас
-        (иначе — двойные призы); кулдаун `honey_bee_interval_min` ручной
-        запуск сознательно обходит (в этом и смысл «запустить сейчас»).
-        Возвращает {ok, channel_id?, error?}.
+        v3.18.2: перед запуском закрываем ПРОТУХШИЕ раунды (старше окна
+        HONEY_BEE_WINDOW_MIN) — раньше ЛЮБОЙ open-раунд блокировал запуск
+        навечно, если maintenance-луп их не закрыл (бот лежал / луп упал):
+        «раунд ещё идёт» при пчеле, запущенной 3 дня назад. Блокирует
+        запуск только ЖИВОЙ раунд (моложе окна). Кулдаун
+        `honey_bee_interval_min` ручной запуск сознательно обходит
+        (в этом и смысл «запустить сейчас»).
+        Возвращает {ok, channel_id?, error?, recovered?}.
         """
         guild = self.bot.get_guild(int(guild_id))
         if guild is None:
             return {"ok": False, "error": "guild not found"}
-        if await he.he_bee_has_open(guild_id):
+        # v3.18.2: самовозврат протухших раундов (в ленту — timeout)
+        recovered = 0
+        for rnd in await he.he_bee_stale_rounds(guild_id):
+            claims = await he.he_bee_close_round(guild_id, rnd["id"])
+            await he.he_bee_feed_add(
+                guild_id, "timeout", tier=rnd.get("tier") or "common",
+                amount=len(claims), round_id=rnd["id"])
+            recovered += 1
+        if recovered:
+            log.info("manual bee launch recovered %d stale round(s) guild=%s",
+                     recovered, guild_id)
+        if await he.he_bee_has_open_recent(guild_id, he.HONEY_BEE_WINDOW_MIN):
             return {"ok": False, "error": "bee_already_flying"}
         excluded = await self._bee_excluded_channel_ids(guild_id)
         channel = self._random_public_channel(guild, excluded)
         if channel is None:
             return {"ok": False, "error": "no_public_channel"}
         await self._post_bee_round(guild_id, channel)
-        return {"ok": True, "channel_id": channel.id}
+        return {"ok": True, "channel_id": channel.id, "recovered": recovered}
 
     # ---------- v3.18.0: ловля пчелы КНОПКОЙ (была реакция 🐝) ----------
 
