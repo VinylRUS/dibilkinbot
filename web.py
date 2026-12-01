@@ -419,6 +419,31 @@ async def is_santa_enabled() -> bool:
 templates.env.globals["santa_enabled"] = is_santa_enabled_sync
 
 
+# v3.18.0: синхронные тумблеры интеграций для сайдбара — иконки исчезают,
+# когда интеграция выключена в админке → Фичи (как santa_enabled).
+def _toggle_enabled_sync(key: str, default: str = "0") -> bool:
+    """Sync-чтение тумблера из db._settings_cache (сталость ≤ 30с, как у santa)."""
+    import time
+    cached = db._settings_cache.get(key)
+    if cached and time.time() - cached[1] < db._CACHE_TTL:
+        return cached[0] == "1"
+    return default == "1"
+
+
+def is_chaosledger_enabled_sync() -> bool:
+    """ChaosLedger включён? (cl_ws_enabled — общий тумблер модуля)."""
+    return _toggle_enabled_sync("cl_ws_enabled")
+
+
+def is_modrinth_enabled_sync() -> bool:
+    """Modrinth включён? (modrinth_enabled — дефолт 1, до первого сохранения)."""
+    return _toggle_enabled_sync("modrinth_enabled", "1")
+
+
+templates.env.globals["chaosledger_enabled"] = is_chaosledger_enabled_sync
+templates.env.globals["modrinth_enabled"] = is_modrinth_enabled_sync
+
+
 def _db_month_name(mm: str) -> str:
     """v3.17.0: '03' → 'марта' — имя месяца для витрины ДР в шаблонах."""
     try:
@@ -885,6 +910,16 @@ async def dashboard(request: Request, _user: dict = Depends(require_user)):
     # v2.0.1: берём 22, enriched Discord статусами, сортировка online→idle→dnd→offline
     active_members = await db.list_active_members_with_discord(limit=22)
     # Обогащаем Discord статусами
+    # v3.18.0: рамки аватара — как на публичном профиле. Одним запросом
+    # (he_frames_all), чтобы не дёргать БД 22 раза.
+    try:
+        import honey_economy as _he_frames
+        frames_map = await _he_frames.he_frames_all(guild_id)
+        for m in active_members:
+            m["frame"] = frames_map.get(m["discord_id"])
+    except Exception as e:
+        import logging
+        logging.getLogger("dashboard").warning("member frames failed: %s", e)
     try:
         import bot as bot_module
         # v3.10: фильтруем ушедших с сервера — но только если бот запущен.
@@ -1016,6 +1051,9 @@ KNOWN_TOKENS = [
     # в chaosledger.properties мода (поле wsBotToken). Мод стучится на
     # /ws/chaosledger и сверяет токен в hello-сообщении.
     ("cl_ws_token", "ChaosLedger WS-токен (общий секрет для мода; введите произвольную длинную строку)"),
+    # v3.18.0: секрет для входящего webhook событий пчелы POST /api/bee/event
+    # (заголовок X-Bee-Token) — внешние системы пишут события в ленту /honey.
+    ("bee_webhook_token", "Пчела: токен webhook /api/bee/event (заголовок X-Bee-Token; произвольная длинная строка)"),
 ]
 
 
@@ -1032,6 +1070,14 @@ async def tokens_form(request: Request, _user: dict = Depends(require_superuser)
     })
 
 
+async def _tokens_store(updates: dict[str, str]) -> None:
+    """Сохранить непустые токены (шифруются). Общий хелп для /tokens и /adminpanel/tokens."""
+    for key, val in updates.items():
+        if val:
+            encrypted = crypto.encrypt(val)
+            await db.set_setting(key, encrypted, is_secret=True)
+
+
 @app.post("/tokens")
 async def tokens_save(
     request: Request,
@@ -1043,6 +1089,7 @@ async def tokens_save(
     github_token: str = Form(""),
     modrinth_token: str = Form(""),
     cl_ws_token: str = Form(""),
+    bee_webhook_token: str = Form(""),
 ):
     updates = {
         "discord_token": discord_token.strip(),
@@ -1052,12 +1099,39 @@ async def tokens_save(
         "github_token": github_token.strip(),
         "modrinth_token": modrinth_token.strip(),
         "cl_ws_token": cl_ws_token.strip(),
+        "bee_webhook_token": bee_webhook_token.strip(),
     }
-    for key, val in updates.items():
-        if val:
-            encrypted = crypto.encrypt(val)
-            await db.set_setting(key, encrypted, is_secret=True)
+    await _tokens_store(updates)
     return RedirectResponse(url="/tokens?saved=1", status_code=303)
+
+
+@app.post("/adminpanel/tokens")
+async def adminpanel_tokens_save(
+    request: Request,
+    _user: dict = Depends(require_superuser),
+    discord_token: str = Form(""),
+    telegram_token: str = Form(""),
+    kinopoisk_token: str = Form(""),
+    steam_api_key: str = Form(""),
+    github_token: str = Form(""),
+    modrinth_token: str = Form(""),
+    cl_ws_token: str = Form(""),
+    bee_webhook_token: str = Form(""),
+):
+    """v3.18.0: сохранение вкладки «Токены» ИЗ админ-панели — остаёмся на месте
+    (багфикс: раньше выкидывало на standalone /tokens?saved=1)."""
+    updates = {
+        "discord_token": discord_token.strip(),
+        "telegram_token": telegram_token.strip(),
+        "kinopoisk_token": kinopoisk_token.strip(),
+        "steam_api_key": steam_api_key.strip(),
+        "github_token": github_token.strip(),
+        "modrinth_token": modrinth_token.strip(),
+        "cl_ws_token": cl_ws_token.strip(),
+        "bee_webhook_token": bee_webhook_token.strip(),
+    }
+    await _tokens_store(updates)
+    return RedirectResponse(url="/adminpanel?tab=tokens&saved=1", status_code=303)
 
 
 # === Channels (admin only) ===
@@ -1134,6 +1208,51 @@ async def channels_save(
     return RedirectResponse(url="/channels?saved=1", status_code=303)
 
 
+@app.post("/adminpanel/channels")
+async def adminpanel_channels_save(
+    request: Request,
+    _user: dict = Depends(require_superuser),
+    panel_base_url: str = Form(""),
+    channel_quotes_id: str = Form(""),
+    channel_announce_id: str = Form(""),
+    channel_winners_id: str = Form(""),
+    channel_achievements_id: str = Form(""),
+    channel_updates_id: str = Form(""),
+    channel_admin_updates_id: str = Form(""),
+    role_movie_ping_id: str = Form(""),
+    telegram_chat_id: str = Form(""),
+    telegram_thread_id: str = Form(""),
+    tg_winners_chat_id: str = Form(""),
+    tg_winners_thread_id: str = Form(""),
+    cl_ws_server_id: str = Form(""),
+    cl_ws_url: str = Form(""),
+):
+    """v3.18.0: сохранение вкладки «Каналы» ИЗ админ-панели — остаёмся на месте
+    (багфикс: раньше выкидывало на standalone /channels?saved=1)."""
+    updates = {
+        "panel_base_url": panel_base_url.strip(),
+        "channel_quotes_id": channel_quotes_id.strip(),
+        "channel_announce_id": channel_announce_id.strip(),
+        "channel_winners_id": channel_winners_id.strip(),
+        "channel_achievements_id": channel_achievements_id.strip(),
+        "channel_updates_id": channel_updates_id.strip(),
+        "channel_admin_updates_id": channel_admin_updates_id.strip(),
+        "role_movie_ping_id": role_movie_ping_id.strip(),
+        "telegram_chat_id": telegram_chat_id.strip(),
+        "telegram_thread_id": telegram_thread_id.strip(),
+        "tg_winners_chat_id": tg_winners_chat_id.strip(),
+        "tg_winners_thread_id": tg_winners_thread_id.strip(),
+        "cl_ws_server_id": cl_ws_server_id.strip(),
+        "cl_ws_url": cl_ws_url.strip(),
+    }
+    for key, val in updates.items():
+        if val:
+            await db.set_setting(key, val, is_secret=False)
+        else:
+            await db.delete_setting(key)
+    return RedirectResponse(url="/adminpanel?tab=channels&saved=1", status_code=303)
+
+
 # === Features toggles ===
 
 KNOWN_FEATURES = [
@@ -1144,7 +1263,13 @@ KNOWN_FEATURES = [
     # v3.14.0: ChaosLedger reverse-tunnel. Когда включено — бот принимает
     # входящее WS-подключение от мода на /ws/chaosledger и читает snapshot'ы
     # из кеша. Команды (cl-pay и т.д.) отправляются через это же соединение.
+    # v3.18.0: тумблер также прячет иконку Ledger из сайдбара и закрывает
+    # страницу /ledger + cl-команды, пока выключен.
     ("cl_ws_enabled", "Включить модуль ChaosLedger (WS reverse-tunnel к моду на Exaroton)", "0"),
+    # v3.18.0: Modrinth — мониторинг модпаков. Выключенный тумблер прячет
+    # иконку «Модпаки» из сайдбара, останавливает фоновый монитор и закрывает
+    # страницу /modpacks с API.
+    ("modrinth_enabled", "Включить интеграцию Modrinth (модпаки, анонсы обновлений)", "1"),
 ]
 
 
@@ -1168,13 +1293,42 @@ async def features_save(
     santa_enabled: bool = Form(False),
     db_backup_enabled: bool = Form(False),
     cl_ws_enabled: bool = Form(False),
+    modrinth_enabled: bool = Form(True),
 ):
     await db.set_setting("tg_crosspost_quotes", "1" if tg_crosspost_quotes else "0", is_secret=False)
     await db.set_setting("tg_crosspost_announce", "1" if tg_crosspost_announce else "0", is_secret=False)
     await db.set_setting("santa_enabled", "1" if santa_enabled else "0", is_secret=False)
     await db.set_setting("db_backup_enabled", "1" if db_backup_enabled else "0", is_secret=False)
     await db.set_setting("cl_ws_enabled", "1" if cl_ws_enabled else "0", is_secret=False)
+    await db.set_setting("modrinth_enabled", "1" if modrinth_enabled else "0", is_secret=False)
     return RedirectResponse(url="/features?saved=1", status_code=303)
+
+
+@app.post("/adminpanel/features")
+async def adminpanel_features_save(
+    request: Request,
+    _user: dict = Depends(require_superuser),
+    tg_crosspost_quotes: bool = Form(False),
+    tg_crosspost_announce: bool = Form(False),
+    santa_enabled: bool = Form(False),
+    db_backup_enabled: bool = Form(False),
+    cl_ws_enabled: bool = Form(False),
+    modrinth_enabled: bool = Form(True),
+):
+    """v3.18.0: сохранение вкладки «Фичи» ПРЯМО ИЗ админ-панели.
+
+    Багфикс: раньше форма админки постовала на standalone /features и после
+    сохранения юзер выкидывался с /adminpanel?tab=features на голую
+    страницу /features?saved=1. Теперь постим на /adminpanel/features и
+    возвращаемся на ту же вкладку с баннером «Сохранено».
+    """
+    await db.set_setting("tg_crosspost_quotes", "1" if tg_crosspost_quotes else "0", is_secret=False)
+    await db.set_setting("tg_crosspost_announce", "1" if tg_crosspost_announce else "0", is_secret=False)
+    await db.set_setting("santa_enabled", "1" if santa_enabled else "0", is_secret=False)
+    await db.set_setting("db_backup_enabled", "1" if db_backup_enabled else "0", is_secret=False)
+    await db.set_setting("cl_ws_enabled", "1" if cl_ws_enabled else "0", is_secret=False)
+    await db.set_setting("modrinth_enabled", "1" if modrinth_enabled else "0", is_secret=False)
+    return RedirectResponse(url="/adminpanel?tab=features&saved=1", status_code=303)
 
 
 # === Admin panel (v2.3.1 — только для Матка) ===

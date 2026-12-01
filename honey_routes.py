@@ -27,9 +27,10 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, Header, Request
 from fastapi.responses import HTMLResponse
 
+import crypto
 import db
 import honey_economy as he
 from deps import (
@@ -65,6 +66,14 @@ async def honey_page(request: Request, _user: dict = Depends(require_user)):
     level = await he.he_level(guild_id, uid) if uid else None
     breakdown = await db.g_honey_breakdown(guild_id, uid) if uid else None
     ledger = await db.g_honey_ledger_recent(guild_id, uid, limit=12) if uid else []
+    # v3.18.0: лента пчелиных раундов (спавн/ловля/таймаут) — события пишут бот
+    # и внешний webhook POST /api/bee/event. Тиры подсвечиваются эмодзи.
+    bee_feed = []
+    bee_tiers = he.HONEY_BEE_TIERS
+    try:
+        bee_feed = await he.he_bee_feed_recent(guild_id, limit=12)
+    except Exception as e:
+        _log.warning("bee feed context failed: %s", e)
 
     return templates.TemplateResponse(request, "honey.html", {
         "user": _user,
@@ -72,6 +81,8 @@ async def honey_page(request: Request, _user: dict = Depends(require_user)):
         "level": level,
         "breakdown": breakdown,
         "ledger": ledger,
+        "bee_feed": bee_feed,
+        "bee_tiers": bee_tiers,
         "honey_per": {
             "watched": db.HONEY_PER_WATCHED,
             "rating": db.HONEY_PER_RATING,
@@ -313,7 +324,8 @@ async def api_honey_bet_place(_user: dict = Depends(require_user),
                               amount: int = Form(...)):
     """Поставить мёд на сектор. v3.15.1: окно приёма — только ДО начала
     первой крутки текущей загрузки колеса (после — ставки невозможны);
-    расчёт — автоматически при определении победителя крутки."""
+    расчёт — автоматически при определении победителя крутки.
+    v3.18.0: один сектор на участника за раунд — повторная ставка 409."""
     guild_id = get_current_guild_id(_user)
     uid = _user.get("discord_id", 0)
     if not uid:
@@ -339,8 +351,59 @@ async def api_honey_bet_place(_user: dict = Depends(require_user),
 
     result = await he.he_bet_place(guild_id, uid, item_name, int(amount))
     if not result.get("ok"):
+        if result.get("error") == "already_bet":
+            return JSONResponse({
+                "error": "Ставка уже принята — один сектор на участника за раунд.",
+                "error_code": "already_bet"}, status_code=409)
         return JSONResponse(result, status_code=400)
     return JSONResponse(result)
+
+
+# ============================================================
+# v3.18.0: webhook пчелы — внешние события в ленту панели
+# ============================================================
+
+@router.post("/api/bee/event")
+async def api_bee_event(request: Request,
+                        x_bee_token: str = Header(default="")):
+    """v3.18.0: входящий webhook событий пчелы (без cookie-сессии — по секрету).
+
+    Токен задаётся в админ-панели → Токены → bee_webhook_token и шлётся
+    в заголовке X-Bee-Token. Тело JSON: {guild_id, kind, tier?, user_discord_id?,
+    amount?, round_id?}; kind: spawned|caught|timeout. Событие пишется в
+    honey_bee_feed — его же читает лента на /honey (сам бот пишет напрямую).
+    """
+    import hmac
+
+    body = {}
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"ok": False, "error": "invalid json"}, status_code=400)
+    guild_id = body.get("guild_id")
+    kind = str(body.get("kind") or "")
+    if not guild_id or not str(guild_id).isdigit() or kind not in ("spawned", "caught", "timeout"):
+        return JSONResponse({"ok": False, "error": "guild_id and kind required"},
+                            status_code=400)
+
+    stored = await db.get_setting("bee_webhook_token")
+    expected = crypto.decrypt(stored) if stored else None
+    provided = (x_bee_token or "").strip()
+    if not expected or not provided or \
+            not hmac.compare_digest(expected, provided):
+        return JSONResponse({"ok": False, "error": "unauthorized"}, status_code=401)
+
+    tier = str(body.get("tier") or "common")
+    if tier not in he.HONEY_BEE_TIERS:
+        tier = "common"
+    await he.he_bee_feed_add(
+        int(guild_id), kind, tier=tier,
+        user_discord_id=int(body["user_discord_id"])
+        if str(body.get("user_discord_id") or "").isdigit() else None,
+        amount=int(body.get("amount") or 0),
+        round_id=int(body["round_id"])
+        if str(body.get("round_id") or "").isdigit() else None)
+    return JSONResponse({"ok": True})
 
 
 # ============================================================

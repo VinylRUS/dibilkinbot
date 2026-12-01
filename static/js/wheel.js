@@ -50,9 +50,8 @@ let phase = Phase.IDLE;
 let items = [];              // live items (sidebar source-of-truth)
 let spinSnapshot = null;     // items snapshot taken at spin start (canvas source during spin)
 let spinPhysics = null;      // current spin physics object (from server)
-let spinMode = 'classic';    // 'classic' | 'elimination' | 'elimination_final'
+let spinMode = 'elimination';  // 'elimination' | 'elimination_final' (classic удалён в v3.18.0)
 let currentRotation = 0;     // canvas rotation (radians)
-let uiMode = 'normal';       // 'normal' | 'elimination' (UI selection, not the spin mode)
 let spinDuration = 6000;     // ms — taken from duration slider
 let audioCtx = null;
 let tickVolume = 0.4;
@@ -311,13 +310,8 @@ async function removeFromLibrary(url) {
 // === UI bindings (exposed globally for inline onclick handlers) ===
 // =================================================================
 
-window.setMode = function (mode) {
-  uiMode = mode;
-  const normalBtn = document.getElementById('mode-normal');
-  const elimBtn = document.getElementById('mode-elimination');
-  if (normalBtn) normalBtn.classList.toggle('active', mode === 'normal');
-  if (elimBtn) elimBtn.classList.toggle('active', mode === 'elimination');
-};
+// v3.18.0: setMode удалён — классический режим выпилен, колесо всегда
+// «на выбывание».
 
 // v3.8.1: expose для inline onclick в wheel.html
 window.setHubGifFromInput = setHubGifFromInput;
@@ -1010,69 +1004,10 @@ function revealResult(physics, snapshot, mode) {
   }, 5000);
 }
 
-// Classic spin — POST /api/wheel/spin
+// Spin — POST /api/wheel/spin_elimination.
+// v3.18.0: классический режим удалён (кнопка не использовалась — колесо
+// всегда работает «на выбывание»); остался единственный вариант крутки.
 async function spin() {
-  if (phase !== Phase.IDLE) return;
-  if (items.length < 2) return;
-
-  setPhase(Phase.SPINNING);
-  ensureAudio();
-  dismissWinnerCard();
-  const banner = document.getElementById('winner-banner');
-  if (banner) banner.classList.remove('show');
-  highlightIdx = -1;
-  showProgress();
-  setProgress(0);
-
-  let data;
-  try {
-    const formData = new FormData();
-    formData.append('duration', String(Math.round(spinDuration / 1000)));
-    const r = await fetch('/api/wheel/spin', { method: 'POST', body: formData });
-    data = await r.json();
-    if (!r.ok) {
-      hideProgress();
-      handleSpinError(data);
-      setPhase(Phase.IDLE);
-      drawWheel(currentRotation);
-      return;
-    }
-  } catch (e) {
-    hideProgress();
-    alert('Сетевая ошибка: ' + (e?.message || e));
-    setPhase(Phase.IDLE);
-    drawWheel(currentRotation);
-    return;
-  }
-
-  if (!data.physics) {
-    hideProgress();
-    setPhase(Phase.IDLE);
-    drawWheel(currentRotation);
-    return;
-  }
-
-  // Take a snapshot of items as they were for this spin — the server
-  // also returns items[] in the response, prefer that for consistency
-  // with what the server used to determine winner_idx.
-  spinSnapshot = (Array.isArray(data.items) && data.items.length > 0)
-    ? data.items
-    : items.slice();
-  spinPhysics = data.physics;
-  spinMode = data.mode || 'classic';
-
-  animatePhysics(
-    spinPhysics.initial_rotation,
-    spinPhysics.total_rotation,
-    spinPhysics.duration_sec * 1000,
-    spinSnapshot.length,
-    (p) => setProgress(p * 100),
-    () => revealResult(spinPhysics, spinSnapshot, spinMode)
-  );
-}
-
-// Elimination spin — POST /api/wheel/spin_elimination
-async function spinElimination() {
   if (phase !== Phase.IDLE) return;
   if (items.length < 2) return;
 
@@ -1113,6 +1048,9 @@ async function spinElimination() {
     return;
   }
 
+  // Take a snapshot of items as they were for this spin — the server
+  // also returns items[] in the response, prefer that for consistency
+  // with what the server used to determine winner_idx.
   spinSnapshot = (Array.isArray(data.items) && data.items.length > 0)
     ? data.items
     : items.slice();
@@ -1336,8 +1274,8 @@ function stopPolling() {
 // === Event listeners ===
 // =================================================================
 document.getElementById('spin-btn')?.addEventListener('click', () => {
-  if (uiMode === 'elimination') spinElimination();
-  else spin();
+  // v3.18.0: всегда «на выбывание» — выбор режима удалён
+  spin();
 });
 
 document.getElementById('clear-btn')?.addEventListener('click', clearWheel);

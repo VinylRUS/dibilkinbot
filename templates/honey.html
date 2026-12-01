@@ -120,6 +120,39 @@
         {% endif %}
       </article>
 
+      <!-- v3.18.0: лента пчелиных раундов — кто поймал какой тир -->
+      {% if bee_feed %}
+      <article class="card" style="padding: 16px;">
+        <h3 class="card-title">🐝 Пчелиный улей</h3>
+        <table class="honey-table">
+          <tr><th></th><th>Событие</th><th>Когда</th></tr>
+          {% for ev in bee_feed %}
+          <tr>
+            <td title="{{ bee_tiers[ev.tier]['label'] }}">{{ bee_tiers[ev.tier]['emoji'] }}</td>
+            <td>
+              {% if ev.kind == 'caught' %}
+                {% if ev.name %}
+                <a class="where-link" href="/u/{{ ev.user_discord_id }}">{{ ev.name }}</a> поймал пчелу —
+                {% else %}
+                {{ ev.user_discord_id }} поймал пчелу —
+                {% endif %}
+                <b>+{{ ev.amount }} 🍯</b>
+              {% elif ev.kind == 'spawned' %}
+                Пчела вылетела в случайный канал — {{ bee_tiers[ev.tier]['label'] }}
+              {% else %}
+                Раунд завершён: успели {{ ev.amount }}/3 — пчела улетела
+              {% endif %}
+            </td>
+            <td class="honey-sub">{{ (ev.created_at or '')[:16] }}</td>
+          </tr>
+          {% endfor %}
+        </table>
+        <div class="honey-sub" style="margin-top: 8px;">
+          Обычная 🐝 +5 · Редкая ✨🐝 +50 · Легендарная 🌟🐝 +150 мёда первым трём нажавшим кнопку.
+        </div>
+      </article>
+      {% endif %}
+
       <!-- v3.15.1: куда всё переехало (карта-подсказка вместо семи плашек) -->
       <article class="card" style="padding: 16px;">
         <h3 class="card-title">🧭 Где что лежит</h3>

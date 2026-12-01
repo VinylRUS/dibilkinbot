@@ -892,11 +892,9 @@
           <span id="hub-default" class="hub-default">🐝</span>
         </div>
       </div>
+      {# v3.18.0: переключатель режимов удалён — колесо всегда работает
+         «на выбывание»; классический режим выпилен (кнопку не использовали). #}
       <div class="controls-bar">
-        <div class="mode-switcher">
-          <button id="mode-normal" class="mode-btn active" onclick="setMode('normal')">Классический</button>
-          <button id="mode-elimination" class="mode-btn" onclick="setMode('elimination')">На выбывание</button>
-        </div>
         <button id="spin-btn" class="spin-btn" disabled>КРУТИТЬ</button>
       </div>
       <!-- v3.0: Прогресс-бар анимации спина -->
@@ -939,6 +937,9 @@
         </div>
         {% elif not honey_bets.sectors %}
         <div class="bets-closed">Колесо пусто — ставить не на что.</div>
+        {% elif honey_bets.my_bets %}
+        {# v3.18.0: один сектор на участника за раунд #}
+        <div class="bets-closed">Ставка уже принята — один сектор на участника за раунд. Результат увидите после крутки.</div>
         {% else %}
         <div class="bets-form">
           <select id="bet-sector" required>
@@ -949,7 +950,7 @@
           <input type="number" id="bet-amount" min="1" max="10000" placeholder="Мёда">
           <button type="button" class="btn-primary btn-sm" id="bet-place-btn" onclick="placeBet()">Поставить</button>
         </div>
-        <div class="bets-note">Приём — только до начала первой крутки. Победители делят 90% пула, 10% — в банк сервера.</div>
+        <div class="bets-note">Приём — только до начала первой крутки. Один сектор на участника. Победители делят 90% пула, 10% — в банк сервера.</div>
         <div class="bets-status" id="bets-status"></div>
         {% endif %}
 
@@ -958,7 +959,16 @@
         <table class="bets-mini">
           <tr><th>Участник</th><th>Сектор</th><th>Мёд</th></tr>
           {% for b in honey_bets.bets %}
-          <tr><td>{{ b.user_discord_id }}</td><td>{{ b.item_name }}</td><td>{{ b.amount }}</td></tr>
+          <tr>
+            <td>
+              {# v3.18.0: ник + аватарка вместо сырого Discord-ID (ID длинный, нечитаемо) #}
+              <a class="bets-user" href="/u/{{ b.user_discord_id }}" title="{{ b.name }}">
+                <img class="bets-avatar" src="{{ avatar_url(b.user_discord_id) }}" alt="" width="20" height="20"><span>{{ b.name }}</span>
+              </a>
+            </td>
+            <td class="bets-item" title="{{ b.item_name }}">{{ b.item_name }}</td>
+            <td class="bets-amount">{{ b.amount }}</td>
+          </tr>
           {% endfor %}
         </table>
         {% endif %}

@@ -150,17 +150,22 @@
       {{ sb_icon('achievements') }}
       <span class="sb-item-label">Ачивки</span>
     </a>
+    {# v3.18.0: иконка «Модпаки» исчезает когда интеграция Modrinth выключена
+       (тумблер в админке → Фичи → «Включить интеграцию Modrinth») #}
+    {% if modrinth_enabled() %}
     <a href="/modpacks" class="sb-item {% if active == 'modpacks' %}active{% endif %}" title="Модпаки">
       {{ sb_icon('modpacks') }}
       <span class="sb-item-label">Модпаки</span>
     </a>
+    {% endif %}
     {# v3.10.0: Настройки — видны всем admin+ (Трутень видит только Гифки внутри) #}
     <a href="/adminpanel" class="sb-item {% if active == 'adminpanel' %}active{% endif %}" title="Настройки">
       {{ sb_icon('features') }}
       <span class="sb-item-label">Настройки</span>
     </a>
-    {# v3.13: ChaosLedger — только для Матки (superuser). Realtime экономика/рынок/квесты/аудит. #}
-    {% if user.is_superuser %}
+    {# v3.13: ChaosLedger — только для Матки (superuser). Realtime экономика/рынок/квесты/аудит.
+       v3.18.0: иконка исчезает когда модуль ChaosLedger выключен (тумблер в админке → Фичи). #}
+    {% if user.is_superuser and chaosledger_enabled() %}
     <a href="/ledger" class="sb-item {% if active == 'ledger' %}active{% endif %}" title="ChaosLedger">
       {{ sb_icon('ledger') }}
       <span class="sb-item-label">Ledger</span>

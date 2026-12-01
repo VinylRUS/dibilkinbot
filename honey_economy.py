@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import random
 from datetime import datetime, timedelta
 
 import aiosqlite
@@ -37,9 +38,35 @@ log = logging.getLogger("honey")
 HONEY_GIFT_COMMISSION = 0.10   # #31: комиссия P2P-перевода → банк
 BETS_COMMISSION = 0.10        # #15: комиссия пула ставок → банк
 HONEY_STEAM_BONUS = 30         # #8: разовый бонус за привязку Steam
-HONEY_BEE_REWARD = 5           # #16: награда за пойманную пчелу
+HONEY_BEE_REWARD = 5           # #16: награда за пойманную пчелу (common-тир)
 HONEY_BEE_WINNERS = 3          # #16: первые N успевших получают приз
 HONEY_BEE_WINDOW_MIN = 30       # #16: сколько минут живёт раунд пчелы
+# v3.18.0: тиры пчелы — обычная (80%, 5 мёда), редкая (15%, 50 мёда),
+# легендарная (5%, 150 мёда). Тир выбирается при спавне раунда и определяет
+# награду и вид сообщения в Discord.
+HONEY_BEE_TIERS: dict[str, dict] = {
+    "common": {"prob": 0.80, "reward": 5, "emoji": "🐝", "label": "Обычная"},
+    "rare": {"prob": 0.15, "reward": 50, "emoji": "✨🐝", "label": "Редкая"},
+    "legendary": {"prob": 0.05, "reward": 150, "emoji": "🌟🐝", "label": "ЛЕГЕНДАРНАЯ"},
+}
+
+
+def he_bee_tier_roll() -> str:
+    """v3.18.0: случайный тир пчелы по весам HONEY_BEE_TIERS (80/15/5)."""
+    r = random.random()
+    acc = 0.0
+    for tier, cfg in HONEY_BEE_TIERS.items():
+        acc += cfg["prob"]
+        if r < acc:
+            return tier
+    return "common"
+
+
+def he_bee_tier_cfg(tier: str | None) -> dict:
+    """Конфиг тира (награда/эмодзи/лейбл). Неизвестный тир → common."""
+    return HONEY_BEE_TIERS.get(str(tier or "common").lower(), HONEY_BEE_TIERS["common"])
+
+
 LOTTERY_TICKET_COST = 10       # #14: цена билета
 LOTTERY_PRIZE = 500            # #14: приз (фиксированный)
 LOTTERY_MIN_PARTICIPANTS = 3   # #14: анти-абьюз — минимум уникальных участников
@@ -64,6 +91,9 @@ GIF_FRAMES: dict[str, str] = {
 
 # dedupe_key миграция для honey_ledger — ensure один раз на процесс/гильдию
 _dedupe_ready: set[int] = set()
+
+# v3.18.0: ленивая миграция тира пчелы + ленты ( ALTER tier + CREATE feed)
+_bee_v318_ready: set[int] = set()
 
 
 def _connect():
@@ -541,16 +571,25 @@ async def he_bet_place(guild_id: int, user_discord_id: int, item_name: str,
 
     Окно приёма: пока колесо не крутится (роутер проверяет lock);
     расчёт — в wheel_routes._delayed_complete_spin при определении победителя.
+    v3.18.0: один участник — ОДНА открытая ставка на раунд (раунд = все
+    open-ставки, они считаются вместе). Повторная → error 'already_bet'.
     """
     amount = int(amount)
     uid = int(user_discord_id)
     if amount < 1 or amount > 10_000:
         return {"ok": False, "error": "amount"}
+    table = _guild.guild_table(guild_id, "honey_bets")
+    async with _connect() as conn:
+        async with conn.execute(
+            f"SELECT 1 FROM {table} WHERE user_discord_id = ? AND status = 'open' LIMIT 1",
+            (uid,)) as cur:
+            if (await cur.fetchone()) is not None:
+                return {"ok": False, "error": "already_bet",
+                        "balance": await _db.g_honey_balance(guild_id, uid)}
     if not await _db.g_honey_spend(guild_id, uid, amount,
                                    reason=f"bet:{item_name}:{amount}"):
         return {"ok": False, "error": "insufficient",
                 "balance": await _db.g_honey_balance(guild_id, uid)}
-    table = _guild.guild_table(guild_id, "honey_bets")
     async with _connect() as conn:
         await conn.execute(
             f"INSERT INTO {table} (user_discord_id, item_name, amount, status, created_at) "
@@ -562,15 +601,21 @@ async def he_bet_place(guild_id: int, user_discord_id: int, item_name: str,
 
 
 async def he_bets_open(guild_id: int) -> dict:
-    """Открытые ставки + пул. Возвращает {bets, pool, by_item}."""
+    """Открытые ставки + пул. Возвращает {bets, pool, by_item}.
+
+    v3.18.0: к ставке джойнится имя участника (display_name → username →
+    'User#id') — таблица ставок на /wheel показывает ник, а не сырой ID.
+    """
     table = _guild.guild_table(guild_id, "honey_bets")
     async with _connect() as conn:
         async with conn.execute(
-            f"SELECT id, user_discord_id, item_name, amount, created_at FROM {table} "
-            f"WHERE status = 'open' ORDER BY id", ()) as cur:
+            f"SELECT b.id, b.user_discord_id, b.item_name, b.amount, b.created_at, "
+            f"COALESCE(u.display_name, u.username, 'User#' || b.user_discord_id) AS name "
+            f"FROM {table} b LEFT JOIN users u ON u.discord_id = b.user_discord_id "
+            f"WHERE b.status = 'open' ORDER BY b.id", ()) as cur:
             rows = await cur.fetchall()
     bets = [{"id": r[0], "user_discord_id": r[1], "item_name": r[2],
-             "amount": int(r[3]), "created_at": r[4]} for r in rows]
+             "amount": int(r[3]), "created_at": r[4], "name": r[5]} for r in rows]
     by_item: dict[str, int] = {}
     for b in bets:
         by_item[b["item_name"]] = by_item.get(b["item_name"], 0) + b["amount"]
@@ -679,16 +724,48 @@ async def he_bets_round_open(guild_id: int) -> tuple[bool, str]:
 
 
 # ============================================================
-# #16: «Поймай пчелу» (первые 3 успевших получают по 5 мёда)
+# #16: «Поймай пчелу» (первые 3 успевших; тир — см. HONEY_BEE_TIERS)
 # ============================================================
 
-async def he_bee_round_create(guild_id: int, channel_id: int, message_id: int) -> int:
+async def ensure_bee_v318(guild_id: int) -> None:
+    """v3.18.0: ленивая миграция — колонка tier в honey_bee_rounds + таблица
+    honey_bee_feed (для существующих БД; свежие гильдии получают всё из
+    guild.init_guild_tables). Идемпотентна, раз на процесс/гильдию.
+    """
+    gid = int(guild_id)
+    if gid in _bee_v318_ready:
+        return
+    t_rounds = _guild.guild_table(gid, "honey_bee_rounds")
+    t_feed = _guild.guild_table(gid, "honey_bee_feed")
+    async with _connect() as conn:
+        async with conn.execute(f"PRAGMA table_info({t_rounds})") as cur:
+            cols = {r[1] for r in await cur.fetchall()}
+        if cols and "tier" not in cols:
+            await conn.execute(
+                f"ALTER TABLE {t_rounds} ADD COLUMN tier TEXT NOT NULL DEFAULT 'common'")
+            log.info("v3.18.0 lazy migration: tier added to %s", t_rounds)
+        await conn.execute(
+            f"CREATE TABLE IF NOT EXISTS {t_feed} ("
+            f"id INTEGER PRIMARY KEY AUTOINCREMENT, "
+            f"round_id INTEGER, kind TEXT NOT NULL, "
+            f"tier TEXT NOT NULL DEFAULT 'common', user_discord_id INTEGER, "
+            f"amount INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)")
+        await conn.execute(
+            f"CREATE INDEX IF NOT EXISTS idx_{t_feed}_created ON {t_feed}(created_at)")
+        await conn.commit()
+    _bee_v318_ready.add(gid)
+
+
+async def he_bee_round_create(guild_id: int, channel_id: int, message_id: int,
+                              tier: str = "common") -> int:
+    await ensure_bee_v318(guild_id)
     table = _guild.guild_table(guild_id, "honey_bee_rounds")
+    tier = tier if tier in HONEY_BEE_TIERS else "common"
     async with _connect() as conn:
         await conn.execute(
-            f"INSERT INTO {table} (channel_id, message_id, status, created_at) "
-            f"VALUES (?, ?, 'open', ?)",
-            (int(channel_id), int(message_id), _now()))
+            f"INSERT INTO {table} (channel_id, message_id, status, tier, created_at) "
+            f"VALUES (?, ?, 'open', ?, ?)",
+            (int(channel_id), int(message_id), tier, _now()))
         await conn.commit()
         async with conn.execute("SELECT last_insert_rowid()") as cur:
             return int((await cur.fetchone())[0])
@@ -696,16 +773,17 @@ async def he_bee_round_create(guild_id: int, channel_id: int, message_id: int) -
 
 async def he_bee_open_by_message(guild_id: int, channel_id: int,
                                  message_id: int) -> dict | None:
+    await ensure_bee_v318(guild_id)
     table = _guild.guild_table(guild_id, "honey_bee_rounds")
     async with _connect() as conn:
         async with conn.execute(
-            f"SELECT id, status, created_at FROM {table} "
+            f"SELECT id, status, created_at, tier FROM {table} "
             f"WHERE channel_id = ? AND message_id = ? AND status = 'open'",
             (int(channel_id), int(message_id))) as cur:
             r = await cur.fetchone()
     if not r:
         return None
-    return {"id": int(r[0]), "status": r[1], "created_at": r[2]}
+    return {"id": int(r[0]), "status": r[1], "created_at": r[2], "tier": r[3]}
 
 
 async def he_bee_claim(guild_id: int, round_id: int, user_discord_id: int) -> int | None:
@@ -753,16 +831,20 @@ async def he_bee_close_round(guild_id: int, round_id: int) -> list[dict]:
 
 
 async def he_bee_stale_rounds(guild_id: int, max_minutes: int = HONEY_BEE_WINDOW_MIN) -> list[dict]:
-    """Открытые раунды старше окна — кандидатуры на закрытие (кулдаун между раундами)."""
+    """Открытые раунды старше окна — кандидатуры на закрытие (кулдаун между раундами).
+
+    v3.18.0: возвращает и tier — для ленты и текста закрытия.
+    """
+    await ensure_bee_v318(guild_id)
     t_rounds = _guild.guild_table(guild_id, "honey_bee_rounds")
     cutoff = (datetime.utcnow() - timedelta(minutes=max_minutes)).isoformat()
     async with _connect() as conn:
         async with conn.execute(
-            f"SELECT id, channel_id, message_id FROM {t_rounds} "
+            f"SELECT id, channel_id, message_id, tier FROM {t_rounds} "
             f"WHERE status = 'open' AND created_at < ?", (cutoff,)) as cur:
             rows = await cur.fetchall()
-    return [{"id": int(r[0]), "channel_id": int(r[1]), "message_id": int(r[2])}
-            for r in rows]
+    return [{"id": int(r[0]), "channel_id": int(r[1]), "message_id": int(r[2]),
+             "tier": r[3]} for r in rows]
 
 
 async def he_bee_has_open_recent(guild_id: int, minutes: int) -> bool:
@@ -776,11 +858,49 @@ async def he_bee_has_open_recent(guild_id: int, minutes: int) -> bool:
             return (await cur.fetchone()) is not None
 
 
-async def he_bee_prize(guild_id: int, round_id: int, user_discord_id: int) -> bool:
-    """5 мёда за пойманную пчелу — идемпотентно (dedupe по раунду)."""
-    return await he_grant_dedupe(guild_id, user_discord_id, HONEY_BEE_REWARD,
+async def he_bee_prize(guild_id: int, round_id: int, user_discord_id: int,
+                       tier: str = "common") -> bool:
+    """Награда за пойманную пчелу по тиру (5/50/150) — идемпотентно (dedupe)."""
+    reward = he_bee_tier_cfg(tier)["reward"]
+    return await he_grant_dedupe(guild_id, user_discord_id, reward,
                                 reason="bee_catch",
                                 dedupe_key=f"bee:{round_id}:{user_discord_id}")
+
+
+async def he_bee_feed_add(guild_id: int, kind: str, tier: str = "common",
+                          user_discord_id: int | None = None,
+                          amount: int = 0, round_id: int | None = None) -> None:
+    """v3.18.0: событие ленты пчелы (kind: spawned/caught/timeout).
+
+    Пишет бот при спавне/ловле/протухании раунда и внешний webhook
+    POST /api/bee/event (общий секрет bee_webhook_token). Читает /honey.
+    """
+    await ensure_bee_v318(guild_id)
+    table = _guild.guild_table(guild_id, "honey_bee_feed")
+    async with _connect() as conn:
+        await conn.execute(
+            f"INSERT INTO {table} (round_id, kind, tier, user_discord_id, amount, created_at) "
+            f"VALUES (?, ?, ?, ?, ?, ?)",
+            (round_id, str(kind)[:32], str(tier)[:16],
+             int(user_discord_id) if user_discord_id else None,
+             int(amount), _now()))
+        await conn.commit()
+
+
+async def he_bee_feed_recent(guild_id: int, limit: int = 15) -> list[dict]:
+    """v3.18.0: последние события пчелы для ленты на /honey (с именами)."""
+    await ensure_bee_v318(guild_id)
+    table = _guild.guild_table(guild_id, "honey_bee_feed")
+    async with _connect() as conn:
+        async with conn.execute(
+            f"SELECT f.id, f.kind, f.tier, f.user_discord_id, f.amount, f.created_at, "
+            f"COALESCE(u.display_name, u.username) AS name "
+            f"FROM {table} f LEFT JOIN users u ON u.discord_id = f.user_discord_id "
+            f"ORDER BY f.id DESC LIMIT ?", (int(limit),)) as cur:
+            rows = await cur.fetchall()
+    return [{"id": r[0], "kind": r[1], "tier": r[2],
+             "user_discord_id": r[3], "amount": int(r[4]),
+             "created_at": r[5], "name": r[6]} for r in rows]
 
 
 # ============================================================
@@ -969,6 +1089,21 @@ async def he_clan_members(guild_id: int, clan_id: int) -> list[dict]:
 # ============================================================
 # Рамки аватара (#27 статичные / #45 GIF — финальный этап)
 # ============================================================
+
+async def he_frames_all(guild_id: int) -> dict[int, str]:
+    """v3.18.0: все надетые рамки гильдии одним запросом — {discord_id: frame_key}.
+
+    Для дашборда: рамки в списке участников как на публичном профиле,
+    без 22 точечных SELECT'ов. Живёт тут, а не в db.py — каталог рамок
+    и их экономика уже в этом модуле.
+    """
+    table = _guild.guild_table(guild_id, "honey_user_frame")
+    async with _connect() as conn:
+        async with conn.execute(
+            f"SELECT user_discord_id, frame_key FROM {table}") as cur:
+            rows = await cur.fetchall()
+    return {int(r[0]): r[1] for r in rows}
+
 
 async def he_frames_catalog(guild_id: int, user_discord_id: int) -> dict:
     """Каталог рамок + купленные пользователем (типы frame / gif_frame).

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, Form, Request
+from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 import db
@@ -37,6 +37,20 @@ from deps import (
 
 router = APIRouter()
 _log = logging.getLogger("modrinth_routes")
+
+
+async def _require_modrinth_enabled() -> None:
+    """v3.18.0: тумблер «Интеграция Modrinth» в админке → Фичи.
+
+    Выключенная интеграция прячет иконку «Модпаки» из сайдбара и закрывает
+    страницу /modpacks и весь /api/modpacks/* (404). Дефолт — включено.
+    """
+    v = await db.get_setting("modrinth_enabled")
+    if (v or "1") != "1":
+        raise HTTPException(status_code=404, detail="Modrinth integration disabled")
+
+
+router = APIRouter(dependencies=[Depends(_require_modrinth_enabled)])
 
 
 # === HTML-страница ===
