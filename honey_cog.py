@@ -1,15 +1,21 @@
 """v3.15 «Мёд» 🍯 — Discord-рантайм: фоновые задачи и события.
 
 HoneyCog (подключается в main.py — без правок bot.py):
-- «Поймай пчелу» #16: цикл постит 🐝 в СЛУЧАЙНЫЙ публичный текстовый канал
+- «Поймай пчелу» #16: цикл постит пчелу в СЛУЧАЙНЫЙ публичный текстовый канал
   (видимый @everyone, не админский — для справедливости; v3.15.1 — раньше был
   фиксированный honey_bee_channel_id). На страницах панели пчела НЕ
-  упоминается — сюрприз. Раунд живёт 30 минут, первые 3 отреагировавших
-  получают по 5 мёда (атомарный клейм в honey_economy.he_bee_claim,
-  приз идемпотентен через dedupe_key).
+  упоминается — сюрприз. Раунд живёт 30 минут, первые 3 успевших получают
+  мёд (атомарный клейм в honey_economy.he_bee_claim, приз идемпотентен
+  через dedupe_key).
   v3.16.1: пчела НЕ залетает в служебные каналы (цитатник, анонсы апдейтов —
   см. _BEE_EXCLUDED_CHANNEL_KEYS); к сообщению раунда с вероятностью
   BEE_FACT_PROBABILITY добавляется случайный факт о пчёлах из static/bee_facts.json.
+  v3.18.0: тиры пчелы — обычная (80%, 5 мёда), редкая (15%, 50), легендарная
+  (5%, 150); ловля — КНОПКОЙ в сообщении (custom_id 'bee:catch', слушатель
+  on_interaction в этом коге), реакция больше не работает; события раундов
+  пишутся в ленту honey_bee_feed (её читает /honey и внешний webhook
+  POST /api/bee/event). Дефолтный интервал — 60 мин (было 240 — слишком
+  редко, пчела почти не спавнилась).
 - Лотерея «Улей» #14: еженедельный розыгрыш (воскресенье 20:00 UTC) —
   розыгрыш + анонс победителя с прозрачным RNG-сидом.
 - Дивиденды #18: 1-го числа месяца — % от банка активным участникам.
@@ -23,7 +29,8 @@ HoneyCog (подключается в main.py — без правок bot.py):
   см. movienight_routes.api_collection_start_spin).
 
 Настройки per-guild (guild_{id}_settings):
-- honey_bee_interval_min — интервал между раундами пчелы (мин, дефолт 240)
+- honey_bee_interval_min — интервал между раундами пчелы (мин, дефолт 60
+  с v3.18.0; было 240 — пчела спавнилась раз в ~4.5 часа)
   (v3.15.1: канал пчелы больше не настраивается — он случайный публичный)
 - honey_announce_channel_id — анонсы лотереи/дивидендов/ставок
 - honey_dividend_percent — % дивидендов (дефолт 5)
@@ -94,6 +101,23 @@ def _bee_fact_suffix() -> str:
         return ""
     fact = random.choice(BEE_FACTS)
     return f"\n\n> 💡 А пока ты реагируешь, знай: {fact}"
+
+
+# v3.18.0: custom_id кнопки «Поймать пчелу» в сообщении раунда. Один общий
+# для всех раундов — раунд ищется по (channel_id, message_id) интеракции
+# через he_bee_open_by_message, поэтому кнопка переживает рестарт бота
+# (клики ловит on_interaction в этом коге, экземпляр View не обязан жить).
+BEE_CATCH_CUSTOM_ID = "bee:catch"
+
+
+def _bee_tier_line(tier: str) -> str:
+    """Первая строка сообщения раунда — по тиру (эмодзи + подпись тира)."""
+    cfg = he.he_bee_tier_cfg(tier)
+    if tier == "legendary":
+        return f"{cfg['emoji']} **ПОЙМАЙ ПЧЕЛУ — ЛЕГЕНДАРНАЯ!**"
+    if tier == "rare":
+        return f"{cfg['emoji']} **Поймай пчелу — редкая!**"
+    return f"{cfg['emoji']} **Поймай пчелу!**"
 
 
 async def _approved_guilds() -> list[int]:
@@ -181,9 +205,10 @@ class HoneyCog(commands.Cog):
     async def bee_loop(self) -> None:
         """Каждые 15 минут проверяет интервалы по гильдиям.
 
-        Раунд запускается не чаще honey_bee_interval_min (дефолт 240) —
-        кулдаун между раундами из скоупа. Плюс лёгкий рандом-джиттер,
-        чтобы пчела не прилетала по расписанию до минуты.
+        Раунд запускается не чаще honey_bee_interval_min (дефолт 60 с v3.18.0 —
+        было 240, пчела почти не спавнилась) — кулдаун между раундами из
+        скоупа. Плюс лёгкий рандом-джиттер, чтобы пчела не прилетала по
+        расписанию до минуты.
         v3.15.1: пчела прилетает в СЛУЧАЙНЫЙ публичный текстовый канал —
         в каком именно канале её ловить, заранее не знает никто.
         """
@@ -194,11 +219,11 @@ class HoneyCog(commands.Cog):
                     if guild is None:
                         continue
                     interval = await db.g_get_setting(guild_id, "honey_bee_interval_min")
-                    interval_min = int(interval) if interval and interval.isdigit() else 240
+                    interval_min = int(interval) if interval and interval.isdigit() else 60
                     # кулдаун: недавний открытый раунд — не постим новый
                     if await he.he_bee_has_open_recent(guild_id, interval_min):
                         continue
-                    if random.random() < 0.35:  # джиттер: пропускаем тик
+                    if random.random() < 0.15:  # джиттер: пропускаем тик
                         continue
                     excluded = await self._bee_excluded_channel_ids(guild_id)
                     channel = self._random_public_channel(guild, excluded)
@@ -216,19 +241,33 @@ class HoneyCog(commands.Cog):
 
     async def _post_bee_round(self, guild_id: int,
                               channel: discord.abc.Messageable) -> None:
+        """v3.18.0: постит раунд с тиром (80/15/5) и КНОПКОЙ ловли.
+
+        Тир определяет награду (5/50/150) и вид сообщения (эмодзи/подпись).
+        Ловля — кнопкой (custom_id BEE_CATCH_CUSTOM_ID): клики обрабатывает
+        on_interaction, поэтому кнопка работает и после рестарта бота.
+        """
+        tier = he.he_bee_tier_roll()
+        cfg = he.he_bee_tier_cfg(tier)
+        view = discord.ui.View(timeout=None)
+        view.add_item(discord.ui.Button(
+            style=discord.ButtonStyle.success, label="Поймать пчелу",
+            emoji="🐝", custom_id=BEE_CATCH_CUSTOM_ID))
         try:
             message = await channel.send(
-                "🐝 **Поймай пчелу!**\n"
-                "Первые **3** поставившие реакцию 🐝 под этим сообщением "
-                "получают по **5 мёда** 🍯\n"
+                _bee_tier_line(tier) + "\n"
+                f"Первые **{he.HONEY_BEE_WINNERS}** нажавшие кнопку под этим сообщением "
+                f"получают по **{cfg['reward']} мёда** 🍯\n"
                 f"_(раунд живёт {he.HONEY_BEE_WINDOW_MIN} минут)_"
-                + _bee_fact_suffix())
+                + _bee_fact_suffix(),
+                view=view)
         except Exception as e:
             log.warning("bee round post failed guild %s: %s", guild_id, e)
             return
-        await he.he_bee_round_create(guild_id, channel.id, message.id)
-        log.info("bee round posted: guild=%s channel=%s message=%s",
-                 guild_id, channel.id, message.id)
+        round_id = await he.he_bee_round_create(guild_id, channel.id, message.id, tier)
+        await he.he_bee_feed_add(guild_id, "spawned", tier=tier, round_id=round_id)
+        log.info("bee round posted: guild=%s channel=%s message=%s tier=%s",
+                 guild_id, channel.id, message.id, tier)
 
     async def manual_bee_launch(self, guild_id: int) -> dict:
         """v3.16.0: ручной запуск пчелы — Матка из админ-вкладки «Мёд».
@@ -252,47 +291,67 @@ class HoneyCog(commands.Cog):
         await self._post_bee_round(guild_id, channel)
         return {"ok": True, "channel_id": channel.id}
 
-    # ---------- Реакция: клейм пчелы ----------
+    # ---------- v3.18.0: ловля пчелы КНОПКОЙ (была реакция 🐝) ----------
 
     @commands.Cog.listener()
-    async def on_raw_reaction_add(self, payload: discord.RawReactionActionEvent) -> None:
-        """Первые 3 поставивших 🐝 на сообщение раунда получают по 5 мёда."""
+    async def on_interaction(self, interaction: discord.Interaction) -> None:
+        """Клик кнопки «Поймать пчелу» — первые 3 получают мёд по тиру раунда.
+
+        Кнопка у всех раундов один custom_id (BEE_CATCH_CUSTOM_ID), раунд
+        ищется по (channel_id, message_id) интеракции — переживает рестарты.
+        Заменяет on_raw_reaction_add из v3.15 (реакцию больше не слушаем).
+        """
         try:
-            if str(payload.emoji) != "🐝":
+            if interaction.type is not discord.InteractionType.component:
                 return
-            if payload.user_id == self.bot.user.id:
+            data = interaction.data or {}
+            if data.get("custom_id") != BEE_CATCH_CUSTOM_ID:
                 return
-            if payload.guild_id is None:
+            if interaction.guild_id is None or interaction.user.bot:
                 return
-            guild_id = int(payload.guild_id)
-            rnd = await he.he_bee_open_by_message(
-                guild_id, payload.channel_id, payload.message_id)
+            channel = interaction.channel
+            message = interaction.message
+            if channel is None or message is None:
+                return
+            guild_id = int(interaction.guild_id)
+            rnd = await he.he_bee_open_by_message(guild_id, channel.id, message.id)
             if not rnd:
+                await interaction.response.send_message(
+                    "Эта пчела уже улетела 🐝💨", ephemeral=True)
                 return
-            position = await he.he_bee_claim(guild_id, rnd["id"], payload.user_id)
+            position = await he.he_bee_claim(guild_id, rnd["id"], interaction.user.id)
             if position is None:
-                return  # вне тройки или уже клеймил — тихо игнорируем
-            granted = await he.he_bee_prize(guild_id, rnd["id"], payload.user_id)
+                await interaction.response.send_message(
+                    "Слоты уже заняты или ты уже поймал эту пчелу 🐝",
+                    ephemeral=True)
+                return
+            tier = rnd.get("tier") or "common"
+            reward = he.he_bee_tier_cfg(tier)["reward"]
+            granted = await he.he_bee_prize(guild_id, rnd["id"], interaction.user.id, tier)
             if granted:
-                log.info("bee prize: guild=%s user=%s round=%s pos=%s",
-                         guild_id, payload.user_id, rnd["id"], position)
+                await he.he_bee_feed_add(guild_id, "caught", tier=tier,
+                                         user_discord_id=interaction.user.id,
+                                         amount=reward, round_id=rnd["id"])
+                log.info("bee prize: guild=%s user=%s round=%s pos=%s tier=%s",
+                         guild_id, interaction.user.id, rnd["id"], position, tier)
             if position >= he.HONEY_BEE_WINNERS:
                 # тройка укомплектована — закрываем и редактируем сообщение
                 claims = await he.he_bee_close_round(guild_id, rnd["id"])
                 winners = [c["user_discord_id"] for c in claims]
-                channel = self.bot.get_channel(payload.channel_id)
-                if channel is not None:
-                    try:
-                        msg = await channel.fetch_message(payload.message_id)
-                        await msg.edit(
-                            content=msg.content +
-                            f"\n\n🏆 **Пчела поймана!** Победители: "
-                            f"{_fmt_discord_ids(winners)} "
-                            f"(+{he.HONEY_BEE_REWARD} мёда каждому)")
-                    except Exception as e:
-                        log.warning("bee message edit failed: %s", e)
+                try:
+                    await interaction.response.edit_message(
+                        content=message.content +
+                        f"\n\n🏆 **Пчела поймана!** Победители: "
+                        f"{_fmt_discord_ids(winners)} (+{reward} мёда каждому)",
+                        view=None)
+                except Exception as e:
+                    log.warning("bee message edit failed: %s", e)
+            else:
+                await interaction.response.send_message(
+                    f"Поймал! Позиция {position}/{he.HONEY_BEE_WINNERS} — "
+                    f"**+{reward} мёда** 🍯", ephemeral=True)
         except Exception as e:
-            log.error("on_raw_reaction_add failed: %s", e, exc_info=True)
+            log.error("on_interaction (bee catch) failed: %s", e, exc_info=True)
 
     # ---------- Maintenance: лотерея, дивиденды, ставки, Steam, пчёлы ----------
 
@@ -330,17 +389,20 @@ class HoneyCog(commands.Cog):
         """Раунды пчелы старше окна — закрыть, отредактировать сообщение."""
         for rnd in await he.he_bee_stale_rounds(guild_id):
             claims = await he.he_bee_close_round(guild_id, rnd["id"])
+            await he.he_bee_feed_add(
+                guild_id, "timeout", tier=rnd.get("tier") or "common",
+                amount=len(claims), round_id=rnd["id"])
             channel = self.bot.get_channel(rnd["channel_id"])
             if channel is None:
                 continue
             try:
                 msg = await channel.fetch_message(rnd["message_id"])
                 if len(claims) >= he.HONEY_BEE_WINNERS:
-                    continue  # сообщение уже отредактировано клеймом реакции
+                    continue  # сообщение уже отредактировано клеймом кнопки
                 await msg.edit(
                     content=msg.content +
                     f"\n\n⌛ Раунд завершён: успели {len(claims)}/"
-                    f"{he.HONEY_BEE_WINNERS} — пчела улетела.")
+                    f"{he.HONEY_BEE_WINNERS} — пчела улетела.", view=None)
             except Exception as e:
                 log.warning("bee stale close failed: %s", e)
 

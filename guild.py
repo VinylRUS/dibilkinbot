@@ -18,7 +18,7 @@ from config import settings
 log = logging.getLogger("guild")
 
 # Суффиксы guild-таблиц — единый контракт
-GUILD_TABLES = ["watched", "quotes", "winners", "wheel_items", "ratings", "movie_nights", "settings", "filmnights", "watchlist", "collections", "collection_participants", "collection_picks", "santa_events", "santa_participants", "santa_assignments", "achievements", "user_achievements", "voice_sessions", "member_activities", "discord_roles", "user_steam_games", "user_pinned_achievements", "modrinth_subs", "activity_log", "honey_ledger", "follows", "user_cosmetics", "tournaments", "tournament_matches", "tournament_votes", "tournament_ready", "santa_messages", "movie_night_rsvp", "film_comments", "cl_links", "honey_bank", "honey_bank_log", "honey_lottery_rounds", "honey_lottery_tickets", "honey_bets", "honey_bee_rounds", "honey_bee_claims", "honey_clans", "honey_clan_members", "honey_user_frame"]
+GUILD_TABLES = ["watched", "quotes", "winners", "wheel_items", "ratings", "movie_nights", "settings", "filmnights", "watchlist", "collections", "collection_participants", "collection_picks", "santa_events", "santa_participants", "santa_assignments", "achievements", "user_achievements", "voice_sessions", "member_activities", "discord_roles", "user_steam_games", "user_pinned_achievements", "modrinth_subs", "activity_log", "honey_ledger", "follows", "user_cosmetics", "tournaments", "tournament_matches", "tournament_votes", "tournament_ready", "santa_messages", "movie_night_rsvp", "film_comments", "cl_links", "honey_bank", "honey_bank_log", "honey_lottery_rounds", "honey_lottery_tickets", "honey_bets", "honey_bee_rounds", "honey_bee_claims", "honey_bee_feed", "honey_clans", "honey_clan_members", "honey_user_frame"]
 
 
 def validate_guild_id(guild_id: int | str) -> int:
@@ -609,12 +609,15 @@ GUILD_SCHEMA_TEMPLATES = {
         CREATE INDEX IF NOT EXISTS idx_{table}_user ON {table}(user_discord_id);
     """,
     # «Поймай пчелу» (#16): раунд = одно сообщение 🐝. Первые 3 успевших.
+    # v3.18.0: tier — тир пчелы ('common'|'rare'|'legendary'), определяет
+    # награду раунда (5/50/150 мёда) и вид сообщения в Discord.
     "honey_bee_rounds": """
         CREATE TABLE IF NOT EXISTS {table} (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             channel_id INTEGER NOT NULL,
             message_id INTEGER NOT NULL,
             status TEXT NOT NULL DEFAULT 'open',
+            tier TEXT NOT NULL DEFAULT 'common',
             created_at TEXT NOT NULL,
             closed_at TEXT
         );
@@ -631,6 +634,21 @@ GUILD_SCHEMA_TEMPLATES = {
             UNIQUE(round_id, user_discord_id)
         );
         CREATE INDEX IF NOT EXISTS idx_{table}_round ON {table}(round_id);
+    """,
+    # v3.18.0: лента событий пчелы для панели — кто/что/сколько. Пишет бот
+    # при спавне/ловле/закрытии раунда и внешний webhook POST /api/bee/event
+    # (токен bee_webhook_token). Читает страница /honey (лента «Пчелиный улей»).
+    "honey_bee_feed": """
+        CREATE TABLE IF NOT EXISTS {table} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            round_id INTEGER,
+            kind TEXT NOT NULL,
+            tier TEXT NOT NULL DEFAULT 'common',
+            user_discord_id INTEGER,
+            amount INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_{table}_created ON {table}(created_at);
     """,
     # Гильдии (кланы) — создаёт и управляет только Матка (замена лиг #51).
     "honey_clans": """
