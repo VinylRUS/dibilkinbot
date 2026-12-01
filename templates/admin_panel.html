@@ -469,6 +469,54 @@
           <div id="user-balance-status" style="font-size:0.8rem;margin-top:8px;min-height:1.2em;"></div>
         </article>
 
+        {# — v3.19.0: рамки аватара — загрузка/удаление, только Матка — #}
+        <article class="card" style="padding:16px;grid-column: 1 / -1;">
+          <h3 style="margin:0 0 10px;">🖼 Рамки аватара</h3>
+          <p style="color:var(--text-muted);font-size:0.78rem;margin:6px 0 8px;">
+            Загрузка рамки-оверлея (PNG/WebP/APNG/SVG, квадрат с прозрачным центром) — рисуйте по
+            <a href="/static/cosmetics/frame_template.png" download>шаблону 512×512</a>
+            (<a href="/static/cosmetics/frame_template_readme.md" target="_blank">памятка</a>).
+            Удаление возвращает каждому владельцу стоимость рамки в мёд.
+          </p>
+          <form class="honey-admin-form" id="frame-upload-form" onsubmit="return frameUpload(event)">
+            <input type="text" name="key" placeholder="key (латиница: spring_2026)" required style="min-width:150px;">
+            <input type="text" name="name" placeholder="Название (Весенняя)" required style="min-width:150px;">
+            <input type="number" name="cost" placeholder="Цена 🍯 (100)" value="100" required style="width:90px;">
+            <label style="display:flex;align-items:center;gap:4px;font-size:0.78rem;color:var(--text-muted);">
+              <input type="color" name="glow_color" value="#FFD700" title="Глоу-цвет"> глоу
+              <input type="number" name="glow_strength" value="0" min="0" max="10" style="width:52px;" title="Сила свечения 0-10"> px
+              <input type="number" name="hue_shift" value="0" min="-360" max="360" style="width:60px;" title="Подкраска hue-rotate, °"> °
+              <input type="checkbox" name="pulse" value="true" title="Пульсация свечения"> пульс
+            </label>
+            <input type="file" name="file" accept="image/png,image/webp,image/apng,image/svg+xml" required>
+            <button class="btn-primary" type="submit" style="font-size:0.82rem;padding:7px 14px;">Загрузить</button>
+          </form>
+          <div id="frame-upload-status" style="font-size:0.8rem;margin-top:8px;min-height:1.2em;"></div>
+          {% if frames_catalog_admin %}
+          <p class="hint" style="margin:10px 0 4px;font-size:0.78rem;">Каталог ({{ frames_catalog_admin | length }}):</p>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            {% for f in frames_catalog_admin %}
+            <div class="frame-shop-row" style="align-items:center;">
+              <span style="display:flex;align-items:center;gap:8px;min-width:0;">
+                {% if f.file_url %}<img src="{{ f.file_url }}" alt="" class="frame-shop-preview" style="{{ frame_effect_css(f.effects) }}">
+                {% elif f.kind == 'legacy_css' %}<span title="CSS-рамка (legacy)">🎨</span>
+                {% else %}<span title="{{ f.kind }}">🖼</span>{% endif %}
+                <b>{{ f.name }}</b>
+                <code style="font-size:0.72rem;color:var(--text-muted);">{{ f.key }}</code>
+                <span style="font-size:0.72rem;color:var(--text-muted);">{{ f.cost }} 🍯 · {{ 'анимированная' if f.kind == 'animated' else ('CSS (legacy)' if f.kind == 'legacy_css' else 'статичная') }}</span>
+              </span>
+              {% if f.kind != 'legacy_css' %}
+              <span>
+                <button type="button" class="btn-ghost btn-sm" onclick="frameDelete('{{ f.key }}', '{{ f.name }}')">Удалить</button>
+              </span>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+          {% endif %}
+          <div id="frame-delete-status" style="font-size:0.8rem;margin-top:8px;min-height:1.2em;"></div>
+        </article>
+
       </div>
     </div>
     {% endif %}{# end if user.is_superuser #}
@@ -536,6 +584,59 @@
       if (d.ok) { setHoneyStatus('bank-status', true, 'Банк: ' + d.balance + ' 🍯 (Δ ' + d.delta + ')'); setTimeout(function () { location.reload(); }, 1200); }
       else { setHoneyStatus('bank-status', false, ({ 'insufficient bank': 'В банке недостаточно мёда' })[d.error] || ('Ошибка: ' + d.error)); }
       return false;
+    }
+
+    // v3.19.0: загрузка рамки-оверлея (FormData с файлом + эффекты)
+    async function frameUpload(e) {
+      e.preventDefault();
+      var form = e.target;
+      var fd = new FormData(form);
+      // чекбокс не в FormData, если не отмечен — шлём явный false
+      fd.set('pulse', form.elements.pulse.checked ? 'true' : 'false');
+      setHoneyStatus('frame-upload-status', true, 'Загружаю…');
+      try {
+        var r = await fetch('/api/cosmetics/frames/upload', { method: 'POST', body: fd });
+        var d = await r.json();
+        if (d.ok) { setHoneyStatus('frame-upload-status', true, '✓ Рамка «' + fd.get('name') + '» загружена (' + d.kind + ')'); setTimeout(function () { location.reload(); }, 900); }
+        else {
+          var msgs = {
+            'file_too_large': 'Файл больше 2 МБ',
+            'file_too_small': 'Файл пустой или битый',
+            'unsupported_format': 'Формат не поддерживается (нужен PNG/WebP/APNG/SVG)',
+            'not_square': 'Растровая рамка должна быть квадратной (1:1)',
+            'too_small': 'Слишком маленькая картинка (минимум 256×256)',
+            'svg_forbidden_tag': 'В SVG запрещённые теги (script/onclick/use…)',
+            'duplicate_key': 'Ключ уже занят другой рамкой',
+            'bad_key': 'Ключ: латиница a-z0-9_, до 32 символов',
+            'bad_name': 'Название: 1–64 символов',
+            'bad_cost': 'Цена: 0–100000 🍯',
+            'no_file': 'Файл не получен'
+          };
+          setHoneyStatus('frame-upload-status', false, msgs[d.error] || ('Ошибка: ' + d.error));
+        }
+      } catch (err) { setHoneyStatus('frame-upload-status', false, 'Ошибка сети: ' + err); }
+      return false;
+    }
+
+    // v3.19.0: удаление с предпросмотром возврата мёда
+    async function frameDelete(key, name) {
+      var stats = null;
+      try { stats = await (await fetch('/api/cosmetics/frames/delete_stats?key=' + encodeURIComponent(key))).json(); } catch (e) {}
+      var msg = (stats && stats.ok)
+        ? 'Удалить рамку «' + name + '»? У ' + stats.affected + ' чел. снимется, вернётся ' + stats.refund + ' 🍯.'
+        : 'Удалить рамку «' + name + '»?';
+      if (!confirm(msg)) return;
+      var fd = new FormData();
+      fd.set('key', key);
+      try {
+        var r = await fetch('/api/cosmetics/frames/delete', { method: 'POST', body: fd });
+        var d = await r.json();
+        if (d.ok) { setHoneyStatus('frame-delete-status', true, '✓ Удалено: затронуто ' + d.affected + ' чел., возвращено ' + d.refunded + ' 🍯'); setTimeout(function () { location.reload(); }, 1200); }
+        else {
+          var msgs = { 'not_found': 'Рамка не найдена', 'legacy_readonly': 'CSS-рамки (legacy) удалять нельзя — только кодом' };
+          setHoneyStatus('frame-delete-status', false, msgs[d.error] || ('Ошибка: ' + d.error));
+        }
+      } catch (err) { setHoneyStatus('frame-delete-status', false, 'Ошибка сети: ' + err); }
     }
 
     // v3.18.0: управление балансом мёда участника (только Матка)

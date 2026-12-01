@@ -380,11 +380,17 @@
       <div class="profile-header-left">
         {# v3.16.0: надетая рамка — косметика за мёд. Рендер ТОЛЬКО здесь
            (72px): мелкие аватары (сайдбар/комментарии) без рамок — ноль
-           интерференса со стеклянными обводками и статусами ролей. #}
-        <div class="profile-avatar-wrap avatar-wrap lg{% if target_frame %} frame-{{ target_frame }}{% endif %}">
+           интерференса со стеклянными обводками и статусами ролей.
+           v3.19.0: два вида рамок — legacy CSS (класс frame-{{key}}) и
+           загруженный файл-оверлей (<img> поверх аватара + CSS-эффекты). #}
+        <div class="profile-avatar-wrap avatar-wrap lg{% if target_frame and not target_frame_file %} frame-{{ target_frame }}{% endif %}">
           <div class="profile-avatar">
             <img src="{{ avatar_url(target.discord_id) }}" alt="{{ target.display_name or target.username or '' }}" data-name="{{ target.display_name or target.username or '' }}">
           </div>
+          {% if target_frame_file %}
+          {# v3.19.0: загруженная рамка-оверлей (файл), эффекты — из метаданных #}
+          <img src="{{ target_frame_file }}" alt="" class="frame-overlay{% if target_frame_pulse %} frame-overlay-pulse{% endif %}" {% if target_frame_style %}style="{{ target_frame_style }}"{% endif %}>
+          {% endif %}
           {# Статус Discord (как на дашборде) #}
           {% if discord_info and discord_info.status %}
           <span class="status-dot {{ discord_info.status }}" title="{{ discord_info.status | capitalize }}"></span>

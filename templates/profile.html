@@ -522,7 +522,7 @@
         </p>
         {% for f in frames.frames %}
         <div class="frame-shop-row">
-          <span>{{ f.name }}</span>
+          <span>{% if f.file_url %}<img src="{{ f.file_url }}" alt="" class="frame-shop-preview" {% if f.effects %}style="{{ frame_effect_css(f.effects) }}"{% endif %}>{% endif %}{{ f.name }}</span>
           <span>
             {% if f.equipped %}<span class="frame-shop-tag frame-equipped">надета ✓</span>
             <button type="button" class="btn-ghost btn-sm" onclick="frameEquip('none')">Снять</button>
@@ -533,10 +533,10 @@
           </span>
         </div>
         {% endfor %}
-        <p class="hint" style="margin: 10px 0 4px; font-size: 0.8rem;">GIF-рамки:</p>
+        <p class="hint" style="margin: 10px 0 4px; font-size: 0.8rem;">GIF-рамки и анимированные:</p>
         {% for f in frames.gif_frames %}
         <div class="frame-shop-row">
-          <span>{{ f.name }}</span>
+          <span>{% if f.file_url %}<img src="{{ f.file_url }}" alt="" class="frame-shop-preview" {% if f.effects %}style="{{ frame_effect_css(f.effects) }}"{% endif %}>{% endif %}{{ f.name }}</span>
           <span>
             {% if f.equipped %}<span class="frame-shop-tag frame-equipped">надета ✓</span>
             <button type="button" class="btn-ghost btn-sm" onclick="frameEquip('none')">Снять</button>
