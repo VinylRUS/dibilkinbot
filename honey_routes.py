@@ -17,6 +17,7 @@ REST API (состав не менялся):
   - POST /api/honey/frame/{key}   (#27: статичные рамки, 100 мёда)
   - POST /api/honey/gifframe/{key}(#45: GIF-рамки, 200 мёда — финальный этап)
   - GET  /api/honey/bank + POST /api/honey/bank/adjust (только Матка)
+  - POST /api/honey/user/adjust — баланс УЧАСТНИКА (только Матка, v3.18.0)
   - GET  /api/honey/lottery + POST /api/honey/lottery/buy (#14)
   - GET  /api/honey/bets + POST /api/honey/bets/place (#15; окно — до первой крутки)
   - GET/POST/DELETE /api/honey/clans (+members) — только Матка (#51)
@@ -118,10 +119,15 @@ async def api_honey_gift(_user: dict = Depends(require_user),
     if not result.get("ok"):
         return JSONResponse({"error": result.get("error"),
                              "balance": result.get("balance")}, status_code=400)
+    # v3.18.0: в ленту активности пишем ИМЯ получателя, а не сырой Discord-ID
+    # (на дашборде было «honey_gift «15538…»»). Старые записи с ID скрываются
+    # фильтром числовых target'ов в web.py.
+    _to = await db.get_user(int(to_discord_id))
+    _to_name = (_to[2] or _to[1]) if _to else None
     try:
         await db.g_log_activity(guild_id, "honey_gift", uid,
                                 actor_name=_user.get("username") or _user.get("display_name"),
-                                target_name=str(to_discord_id))
+                                target_name=_to_name)
     except Exception:
         pass
     return JSONResponse({"ok": True, "delivered": result["delivered"],
@@ -219,10 +225,13 @@ async def api_honey_bee_launch(_user: dict = Depends(require_superuser)):
     if not result.get("ok"):
         code = 409 if result.get("error") == "bee_already_flying" else 400
         return JSONResponse(result, status_code=code)
+    # v3.18.0: channel_id в ленту активности больше не пишем — на дашборде
+    # это выглядело как сырой «honey_bee_manual «1553834041768828256»».
+    # Метка «выпустил(а) пчелу» сама по себе понятна.
     try:
         await db.g_log_activity(guild_id, "honey_bee_manual", actor,
                                 actor_name=_user.get("username") or _user.get("display_name"),
-                                target_name=str(result.get("channel_id", "")))
+                                target_name=None)
     except Exception:
         pass
     return JSONResponse(result)
@@ -270,6 +279,45 @@ async def api_honey_bank_adjust(_user: dict = Depends(require_superuser),
         pass
     return JSONResponse({"ok": True, "delta": delta,
                          "balance": await he.he_bank_balance(guild_id)})
+
+
+# ============================================================
+# v3.18.0: Управление балансом УЧАСТНИКА — только Матка
+# ============================================================
+
+@router.post("/api/honey/user/adjust")
+async def api_honey_user_adjust(discord_id: int = Form(...),
+                                delta: int = Form(...),
+                                reason: str = Form(""),
+                                _user: dict = Depends(require_superuser)):
+    """Начислить или списать мёд конкретному участнику (только Матка).
+
+    Пишется в honey_ledger участника с created_by=ID Матки — видно в его
+    «последних операциях» на /honey. Отрицательный delta — штраф:
+    не больше текущего баланса участника.
+    """
+    guild_id = get_current_guild_id(_user)
+    actor = _user.get("discord_id", 0)
+    target = int(discord_id)
+    delta = int(delta)
+    reason = (reason or "").strip()[:128] or "админ-корректировка"
+    if delta == 0:
+        return JSONResponse({"error": "delta must be non-zero"}, status_code=400)
+    row = await db.get_user(target)
+    if row is None:
+        return JSONResponse({"error": "user not found"}, status_code=404)
+    if delta < 0 and await db.g_honey_balance(guild_id, target) < -delta:
+        return JSONResponse({"error": "insufficient"}, status_code=400)
+    await db.g_honey_grant(guild_id, target, delta,
+                           reason=f"admin: {reason}", granted_by=actor)
+    try:
+        await db.g_log_activity(guild_id, "honey_admin_adjust", actor,
+                                actor_name=_user.get("username") or _user.get("display_name"),
+                                target_name=(row[2] or row[1]) if len(row) > 2 else str(target))
+    except Exception:
+        pass
+    return JSONResponse({"ok": True, "delta": delta,
+                         "balance": await db.g_honey_balance(guild_id, target)})
 
 
 # ============================================================
