@@ -419,6 +419,17 @@ async def is_santa_enabled() -> bool:
 templates.env.globals["santa_enabled"] = is_santa_enabled_sync
 
 
+def _db_month_name(mm: str) -> str:
+    """v3.17.0: '03' → 'марта' — имя месяца для витрины ДР в шаблонах."""
+    try:
+        return db.MONTH_NAMES_RU.get(int(mm), "")
+    except (TypeError, ValueError):
+        return ""
+
+
+templates.env.globals["db_month_name"] = _db_month_name
+
+
 async def get_user_guilds(user_payload: dict) -> list[dict]:
     """Список серверов, доступных пользователю.
     - Обычный юзер: только те сервера, где он участник (через бота) и которые approved
@@ -2178,6 +2189,8 @@ async def profile_page(request: Request, _user: dict = Depends(require_user)):
         watchlist = await db.g_list_watchlist(guild_id, discord_id, include_watched=True)
     # v2.3.2: показывать ли Steam-вишлист в публичном профиле
     show_wishlist = await db.get_user_show_wishlist(discord_id) if discord_id else False
+    # v3.17.0: ДР юзера — настройка в профиле, витрина в публичном
+    my_birthday = await db.get_user_birthday(discord_id) if discord_id else None
     # v3.11: витрина accent-цветов (стили) — перенесена в настройки
     accent_shop = None
     if discord_id:
@@ -2210,6 +2223,7 @@ async def profile_page(request: Request, _user: dict = Depends(require_user)):
         "tg_notify_settings": db.TG_NOTIFY_SETTINGS,
         "steam_profile": steam_profile,
         "show_wishlist": show_wishlist,
+        "my_birthday": my_birthday,
         "is_santa_enabled": await is_santa_enabled(),
         "watchlist": watchlist,
         "accent_shop": accent_shop,
@@ -2404,6 +2418,16 @@ async def public_profile_page(
         import logging
         logging.getLogger("profile").warning("frame get profile failed: %s", e)
 
+    # v3.17.0: ДР цели — витрина в публичном профиле («когда у X день рождения»)
+    target_birthday = None
+    try:
+        target_birthday = await db.get_user_birthday(target_discord_id)
+        if target_birthday and not db.validate_birthday(target_birthday):
+            target_birthday = None  # битая строка в БД — не показываем
+    except Exception as e:
+        import logging
+        logging.getLogger("profile").warning("birthday get profile failed: %s", e)
+
     # v3.11: «Вам может понравиться» — только на своём профиле
     recommendations = []
     if is_self:
@@ -2446,6 +2470,8 @@ async def public_profile_page(
         "honey": honey,
         "honey_level": honey_level,
         "target_frame": target_frame,
+        "target_birthday": target_birthday,
+        "today_mmdd": datetime.utcnow().strftime("%m-%d"),
         "gift_commission": gift_commission,
         "recommendations": recommendations,
         "target": {
@@ -2889,6 +2915,81 @@ async def api_set_show_wishlist(
         }, status_code=400)
     updated = await db.set_user_show_wishlist(user_discord_id, value)
     return JSONResponse({"ok": updated, "value": value})
+
+
+@app.post("/api/profile/birthday")
+async def api_set_birthday(
+    _user: dict = Depends(require_user),
+    value: str = Form(""),
+):
+    """v3.17.0: установить ('MM-DD') или убрать (пустая строка) свой ДР.
+
+    Год не храним — приватность. Валидация длины месяца в db.validate_birthday.
+    """
+    user_discord_id = _user.get("discord_id", 0)
+    if not user_discord_id:
+        return JSONResponse({"error": "user not identified"}, status_code=400)
+    value = (value or "").strip()
+    if not value:
+        await db.set_user_birthday(user_discord_id, None)
+        return JSONResponse({"ok": True, "birthday": None})
+    normalized = db.validate_birthday(value)
+    if not normalized:
+        return JSONResponse({"error": "invalid", "hint": "Формат: MM-DD (например 03-14)"}, status_code=400)
+    await db.set_user_birthday(user_discord_id, normalized)
+    return JSONResponse({"ok": True, "birthday": normalized})
+
+
+# === Календарь дней рождения (v3.17.0) ===
+
+@app.get("/birthdays", response_class=HTMLResponse)
+async def birthdays_page(request: Request, _user: dict = Depends(require_user)):
+    """Календарь ДР гильдии. Попасть — кнопка 🎂 на дашборде (не из меню).
+
+    Группировка по месяцам, ближайший сверху; у юзеров с ДР сегодня — плашка
+    «сегодня 🎂» и подсветка подарить мёд без комиссии.
+    """
+    guild_id = get_current_guild_id(_user)
+    people = await db.list_guild_birthdays(guild_id)
+
+    # «Сегодня» считаем в UTC — как и весь остальной код дат панели
+    today = datetime.utcnow().date()
+    today_mmdd = f"{today.month:02d}-{today.day:02d}"
+
+    # Сортировка «от сегодня»: у кого ДР ближе — выше (переход через год ок)
+    from datetime import date as _date_cls
+
+    def days_until(b: dict) -> int:
+        try:
+            this_year = _date_cls(today.year, b["month"], min(b["day"], 28 if b["month"] == 2 and not (today.year % 4 == 0) else 29))
+        except ValueError:
+            this_year = _date_cls(today.year, b["month"], 28)
+        if this_year < today:
+            try:
+                next_y = _date_cls(today.year + 1, b["month"], min(b["day"], 28 if b["month"] == 2 else 29))
+            except ValueError:
+                next_y = _date_cls(today.year + 1, b["month"], 28)
+            return (next_y - today).days
+        return (this_year - today).days
+
+    for b in people:
+        b["days_until"] = days_until(b)
+        b["is_today"] = b["birthday"] == today_mmdd
+    people.sort(key=lambda b: (b["days_until"], b["display_name"].lower()))
+
+    months: dict[int, list] = {}
+    for b in people:
+        months.setdefault(b["month"], []).append(b)
+
+    return templates.TemplateResponse(request, "birthdays.html", {
+        "user": _user,
+        "people": people,
+        "months": months,
+        "today_mmdd": today_mmdd,
+        "month_names": db.MONTH_NAMES_RU,
+        "today_any": any(b["is_today"] for b in people),
+        "active": "dashboard",
+    })
 
 
 @app.post("/api/profile/steam")
