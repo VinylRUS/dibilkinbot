@@ -116,6 +116,8 @@ def client():
     import web
     import honey_routes  # v3.15: маршруты «Мёда» (в проде монтируются в main.py)
     web.app.include_router(honey_routes.router)
+    import cosmetics_routes  # v3.19.0: косметика-рамки (в проде — main.py)
+    web.app.include_router(cosmetics_routes.router)
     from fastapi.testclient import TestClient
 
     with TestClient(web.app) as c:
