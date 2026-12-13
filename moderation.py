@@ -144,14 +144,22 @@ async def save_config(guild_id: int, auto_role_id: str | int | None,
 # ============================================================
 
 async def mute_row(guild_id: int, user_id: int) -> dict | None:
-    """Строка активного мута юзера или None."""
+    """Строка активного мута юзера или None.
+
+    v3.19.2: отсутствие таблицы (гильдия до v3.19.1, бот не рестартился)
+    НЕ падает — возвращаем None, мутов просто нет.
+    """
     table = _guild.guild_table(guild_id, "moderation_mutes")
-    async with _connect() as conn:
-        async with conn.execute(
-            f"SELECT user_discord_id, roles_snapshot, reason, muted_by, muted_at "
-            f"FROM {table} WHERE user_discord_id = ?", (int(user_id),)
-        ) as cur:
-            row = await cur.fetchone()
+    try:
+        async with _connect() as conn:
+            async with conn.execute(
+                f"SELECT user_discord_id, roles_snapshot, reason, muted_by, muted_at "
+                f"FROM {table} WHERE user_discord_id = ?", (int(user_id),)
+            ) as cur:
+                row = await cur.fetchone()
+    except Exception as e:
+        log.warning("mute_row: table missing? %s", e)
+        return None
     if row is None:
         return None
     try:
@@ -163,14 +171,23 @@ async def mute_row(guild_id: int, user_id: int) -> dict | None:
 
 
 async def list_mutes(guild_id: int) -> list[dict]:
-    """Все активные муты гильдии (свежие сверху)."""
+    """Все активные муты гильдии (свежие сверху).
+
+    v3.19.2: отсутствие таблицы НЕ падает — селекты во вкладке
+    «Модерация» не должны пустеть из-за старой гильдии без
+    рестарта бота (таблица создаётся init_guild_tables на on_ready).
+    """
     table = _guild.guild_table(guild_id, "moderation_mutes")
-    async with _connect() as conn:
-        async with conn.execute(
-            f"SELECT user_discord_id, roles_snapshot, reason, muted_by, muted_at "
-            f"FROM {table} ORDER BY muted_at DESC"
-        ) as cur:
-            rows = await cur.fetchall()
+    try:
+        async with _connect() as conn:
+            async with conn.execute(
+                f"SELECT user_discord_id, roles_snapshot, reason, muted_by, muted_at "
+                f"FROM {table} ORDER BY muted_at DESC"
+            ) as cur:
+                rows = await cur.fetchall()
+    except Exception as e:
+        log.warning("list_mutes: table missing? %s", e)
+        return []
     result = []
     for row in rows:
         try:
@@ -445,30 +462,45 @@ async def mod_role_set(guild_id: int, user_id: int, role_id: int,
 async def panel_context(guild_id: int) -> dict:
     """Данные для вкладки «Модерация»: конфиг + список мутов + роли + каналы.
 
+    v3.19.2: каждая секция независима — падение одной (нет таблицы,
+    офлайн-бот) не роняет остальные. Иначе пустеют ВСЕ селекты вкладки,
+    включая роли («не даёт выбрать в выпадающем списке»).
+
     Роли — из кеша discord_roles (работает и при офлайн-боте; сам кеш
-    синхронизируется ботом на on_ready/кнопке). Каналы — только при
-    живом боте (кеша каналов в БД нет).
+    синхронизируется ботом на on_ready/кнопке). Каналы — при живом боте;
+    v3.19.2: грузим их ВСЕГДА при живом боте, а не только при уже
+    сохранённой мут-роли — иначе мут-канал нельзя выбрать первым шагом
+    (куриное яйцо: канал нужен для сохранения конфига).
     """
-    cfg = await get_config(guild_id)
+    try:
+        cfg = await get_config(guild_id)
+    except Exception as e:  # pragma: no cover - settings-таблица старой гильдии
+        log.warning("panel_context: config failed: %s", e)
+        cfg = {"auto_role_id": None, "mute_role_id": None,
+               "mute_channel_id": None}
     roles = []
     try:
         roles = await db.g_list_discord_roles(guild_id)
-    except Exception as e:  # pragma: no cover - кеша может не быть
+    except Exception as e:
         log.warning("panel_context: roles cache failed: %s", e)
     channels = []
-    if cfg["mute_role_id"] is not None:
-        guild = await _get_guild(guild_id)
-        if guild is not None:
-            try:
-                channels = [{"id": c.id, "name": getattr(c, "name", str(c.id)),
-                             "type": str(getattr(c, "type", ""))}
-                            for c in guild.channels]
-            except Exception as e:
-                log.warning("panel_context: channels failed: %s", e)
+    guild = await _get_guild(guild_id)
+    if guild is not None:
+        try:
+            channels = [{"id": c.id, "name": getattr(c, "name", str(c.id)),
+                         "type": str(getattr(c, "type", ""))}
+                        for c in guild.channels]
+        except Exception as e:
+            log.warning("panel_context: channels failed: %s", e)
+    mutes = []
+    try:
+        mutes = await list_mutes(guild_id)
+    except Exception as e:
+        log.warning("panel_context: mutes failed: %s", e)
     return {
         "ok": True,
         "config": cfg,
-        "mutes": await list_mutes(guild_id),
+        "mutes": mutes,
         "roles": roles,
         "channels": channels,
         "bot_online": _get_client() is not None,

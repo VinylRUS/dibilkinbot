@@ -1038,7 +1038,14 @@
       // Бот-статус
       var botEl = document.getElementById('mod-bot-status');
       try {
-        var ctx = await (await fetch('/api/moderation/context')).json();
+        var r = await fetch('/api/moderation/context');
+        if (!r.ok) {  // v3.19.2: 404 после self-update без рестарта / 500 / прочее
+          var ebody = null;
+          try { ebody = await r.json(); } catch (err) {}
+          if (botEl) botEl.textContent = 'Ошибка загрузки вкладки (HTTP ' + r.status + (ebody && ebody.error ? ': ' + ebody.error : '') + '). Обновите страницу; если не помогло — перезапустите панель (self-update требует рестарта процесса).';
+          return;
+        }
+        var ctx = await r.json();
         if (!ctx.ok) {
           if (botEl) botEl.textContent = 'Не удалось загрузить контекст: ' + (ctx.error || '');
           return;
@@ -1046,10 +1053,27 @@
         if (botEl) {
           botEl.textContent = ctx.bot_online
             ? '🟢 Бот онлайн — роли, муты и права каналов доступны'
-            : '🔴 Бот офлайн — доступен только просмотр/сохраниение конфига';
+            : '🔴 Бот офлайн — доступен только просмотр/сохранение конфига (роли из кеша, каналы не грузятся)';
         }
         // Селекты: роли из кеша discord_roles, каналы — при живом боте
         var roles = ctx.roles || [];
+        // v3.19.2: пустой кеш + живой бот → автосинк один раз за сессию
+        // (раньше список ролей оставался пустым, пока Матка не догадается
+        // нажать «Обновить список ролей» вручную)
+        if (!roles.length && ctx.bot_online && !modLoad._autoSynced) {
+          modLoad._autoSynced = true;
+          var sr = await fetch('/api/moderation/roles/sync', { method: 'POST' });
+          if (sr.ok) {
+            var sd = await sr.json();
+            if (sd.ok && sd.count > 0) {
+              var r2 = await fetch('/api/moderation/context');
+              if (r2.ok) {
+                var ctx2 = await r2.json();
+                if (ctx2.ok) { ctx = ctx2; roles = ctx2.roles || []; }
+              }
+            }
+          }
+        }
         modFillSelect(document.getElementById('mod-auto-role'), roles,
                       ctx.config && ctx.config.auto_role_id, MOD_NO_ROLE);
         modFillSelect(document.getElementById('mod-mute-role'), roles,
@@ -1058,7 +1082,12 @@
         modFillSelect(document.getElementById('mod-mute-channel'), ctx.channels || [],
                       ctx.config && ctx.config.mute_channel_id, MOD_NO_ROLE);
         if (!roles.length) {
-          modStatus('mod-config-status', false, 'Кеш ролей пуст — нажмите «🔄 Обновить список ролей» (нужен онлайн-бот)');
+          modStatus('mod-config-status', false,
+            ctx.bot_online
+              ? 'Не удалось получить список ролей с сервера — нажмите «🔄 Обновить список ролей»'
+              : 'Кеш ролей пуст, бот офлайн — включите бота или нажмите «🔄 Обновить список ролей» после');
+        } else if (!(ctx.channels || []).length && ctx.bot_online) {
+          modStatus('mod-config-status', false, 'Каналы не загрузились — сохраните конфиг и обновите страницу');
         }
         // Таблица мутов
         modRenderMutes(ctx.mutes || []);

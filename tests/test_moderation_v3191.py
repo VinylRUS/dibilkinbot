@@ -486,23 +486,26 @@ def test_roles_sync_offline(client, offline_bot):
 # 7. РЕГРЕСС-ГУАРД: CHANGELOG → версия 3.19.1 + апдейт постится
 # ============================================================
 
-def test_changelog_top_is_v3191_public():
-    """Верхняя запись CHANGELOG.md — v3.19.1 с публичными секциями:
-    бот постит апдейт при деплое (last_announced != v3.19.1)."""
+def test_changelog_top_is_latest_version():
+    """Верхняя запись CHANGELOG.md — v3.19.1/v3.19.2 с публичными секциями:
+    бот постит апдейт при деплое (last_announced != верхняя версия)."""
     import changelog_parser
     entries = changelog_parser.parse_changelog("CHANGELOG.md")
     assert entries, "CHANGELOG пуст"
     top = entries[0]
-    assert top.version == "v3.19.1"
-    assert top.public_sections, "у v3.19.1 нет публичных секций — апдейт не постится"
+    # v3.19.2 — фикс инцидента с пустыми селектами; гвардж допускает обе
+    assert top.version in ("v3.19.1", "v3.19.2"), top.version
+    assert top.public_sections, f"у {top.version} нет публичных секций — апдейт не постится"
 
 
-def test_get_latest_version_is_3191():
+def test_get_latest_version_matches_changelog():
     """Панель показывает версию из первой записи CHANGELOG (кеш на процесс)."""
+    import changelog_parser
     import deps
     if hasattr(deps._get_bot_version, "_cached"):
         del deps._get_bot_version._cached
-    assert deps._get_bot_version() == "v3.19.1"
+    entries = changelog_parser.parse_changelog("CHANGELOG.md")
+    assert deps._get_bot_version() == entries[0].version
 
 
 def test_no_kick_bany_in_scope():
