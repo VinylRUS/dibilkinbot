@@ -32,6 +32,14 @@ try:
 except Exception as _e:  # pragma: no cover - защита изоляции модуля
     logging.getLogger("main").warning("cosmetics module disabled: %s", _e)
 
+# v3.19.1: модерация — авто-роль при входе, мут-роль (видит один канал),
+# управление ролями. Кика/бана нет (вне скоупа). Изолированный роутер.
+try:
+    import moderation_routes  # noqa: E402
+    app.include_router(moderation_routes.router)
+except Exception as _e:  # pragma: no cover - защита изоляции модуля
+    logging.getLogger("main").warning("moderation module disabled: %s", _e)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",

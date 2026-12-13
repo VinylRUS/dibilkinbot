@@ -118,6 +118,8 @@ def client():
     web.app.include_router(honey_routes.router)
     import cosmetics_routes  # v3.19.0: косметика-рамки (в проде — main.py)
     web.app.include_router(cosmetics_routes.router)
+    import moderation_routes  # v3.19.1: модерация (в проде — main.py)
+    web.app.include_router(moderation_routes.router)
     from fastapi.testclient import TestClient
 
     with TestClient(web.app) as c:

@@ -18,7 +18,7 @@ from config import settings
 log = logging.getLogger("guild")
 
 # Суффиксы guild-таблиц — единый контракт
-GUILD_TABLES = ["watched", "quotes", "winners", "wheel_items", "ratings", "movie_nights", "settings", "filmnights", "watchlist", "collections", "collection_participants", "collection_picks", "santa_events", "santa_participants", "santa_assignments", "achievements", "user_achievements", "voice_sessions", "member_activities", "discord_roles", "user_steam_games", "user_pinned_achievements", "modrinth_subs", "activity_log", "honey_ledger", "follows", "user_cosmetics", "tournaments", "tournament_matches", "tournament_votes", "tournament_ready", "santa_messages", "movie_night_rsvp", "film_comments", "cl_links", "honey_bank", "honey_bank_log", "honey_lottery_rounds", "honey_lottery_tickets", "honey_bets", "honey_bee_rounds", "honey_bee_claims", "honey_bee_feed", "honey_clans", "honey_clan_members", "honey_user_frame", "honey_frame_catalog"]
+GUILD_TABLES = ["watched", "quotes", "winners", "wheel_items", "ratings", "movie_nights", "settings", "filmnights", "watchlist", "collections", "collection_participants", "collection_picks", "santa_events", "santa_participants", "santa_assignments", "achievements", "user_achievements", "voice_sessions", "member_activities", "discord_roles", "user_steam_games", "user_pinned_achievements", "modrinth_subs", "activity_log", "honey_ledger", "follows", "user_cosmetics", "tournaments", "tournament_matches", "tournament_votes", "tournament_ready", "santa_messages", "movie_night_rsvp", "film_comments", "cl_links", "honey_bank", "honey_bank_log", "honey_lottery_rounds", "honey_lottery_tickets", "honey_bets", "honey_bee_rounds", "honey_bee_claims", "honey_bee_feed", "honey_clans", "honey_clan_members", "honey_user_frame", "honey_frame_catalog", "moderation_mutes"]
 
 
 def validate_guild_id(guild_id: int | str) -> int:
@@ -702,6 +702,16 @@ GUILD_SCHEMA_TEMPLATES = {
             enabled INTEGER NOT NULL DEFAULT 1,
             created_by INTEGER,
             created_at TEXT NOT NULL
+        );
+    """,
+    # === v3.19.1: Модерация — активные муты (снапшот ролей до мута) ===
+    "moderation_mutes": """
+        CREATE TABLE IF NOT EXISTS {table} (
+            user_discord_id INTEGER PRIMARY KEY,
+            roles_snapshot TEXT NOT NULL DEFAULT '[]',
+            reason TEXT,
+            muted_by INTEGER,
+            muted_at TEXT NOT NULL
         );
     """,
 }

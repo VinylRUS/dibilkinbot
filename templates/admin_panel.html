@@ -181,6 +181,8 @@
       <a class="admin-tab {% if active_tab == 'guilds' %}active{% endif %}" href="/adminpanel?tab=guilds"><img src="/static/icons/database.png" alt="" width="16" height="16" class="ui-icon"> Серверы</a>
       {# v3.15.1: Мёд — гильдии и общий банк (переехали с /honey; только Матка) #}
       <a class="admin-tab {% if active_tab == 'honey' %}active{% endif %}" href="/adminpanel?tab=honey"><img src="/static/icons/money.png" alt="" width="16" height="16" class="ui-icon"> Мёд</a>
+      {# v3.19.1: Модерация — авто-роль, мут, управление ролями (только Матка) #}
+      <a class="admin-tab {% if active_tab == 'moderation' %}active{% endif %}" href="/adminpanel?tab=moderation"><img src="/static/icons/shield.png" alt="" width="16" height="16" class="ui-icon"> Модерация</a>
       {% endif %}
     </div>
 
@@ -517,6 +519,102 @@
           <div id="frame-delete-status" style="font-size:0.8rem;margin-top:8px;min-height:1.2em;"></div>
         </article>
 
+      </div>
+    </div>
+
+    {# === Вкладка Модерация (только Матка, v3.19.1) === #}
+    <div class="tab-content {% if active_tab == 'moderation' %}active{% endif %}" id="tab-moderation">
+      <h3 style="margin:0 0 12px;">🛡 Модерация</h3>
+      <div id="mod-bot-status" style="font-size:0.82rem;margin:0 0 14px;color:var(--text-muted);"></div>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;">
+        {# — Карточка 1: роли сервера / авто-роль при входе — #}
+        <article class="card" style="padding:16px;">
+          <h3 style="margin:0 0 10px;">🏷 Роль при входе</h3>
+          <p style="color:var(--text-muted);font-size:0.78rem;margin:0 0 10px;">
+            Роль автоматически выдаётся каждому новому участнику сервера.
+            Оставьте «— не назначено —», чтобы отключить.
+          </p>
+          <form id="mod-config-form" onsubmit="return modSaveConfig(event)">
+            <div class="edit-row">
+              <label>Роль при входе</label>
+              <select id="mod-auto-role" name="auto_role_id" style="width:100%;"></select>
+            </div>
+            <div class="edit-row">
+              <label>Мут-роль (видит только один канал)</label>
+              <select id="mod-mute-role" name="mute_role_id" style="width:100%;"></select>
+            </div>
+            <div class="edit-row">
+              <label>Канал, который видит мут-роль</label>
+              <select id="mod-mute-channel" name="mute_channel_id" style="width:100%;"></select>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="btn-primary" type="submit" style="font-size:0.82rem;padding:7px 14px;">💾 Сохранить</button>
+              <button type="button" class="btn-ghost" style="font-size:0.82rem;padding:7px 14px;" onclick="modApplyOverwrites()">🧱 Применить права по каналам</button>
+              <button type="button" class="btn-ghost" style="font-size:0.82rem;padding:7px 14px;" onclick="modSyncRoles()">🔄 Обновить список ролей</button>
+            </div>
+          </form>
+          <div id="mod-config-status" style="font-size:0.8rem;margin-top:8px;min-height:1.2em;"></div>
+        </article>
+
+        {# — Карточка 2: мут участника — #}
+        <article class="card" style="padding:16px;">
+          <h3 style="margin:0 0 10px;">🔒 Мут участника</h3>
+          <p style="color:var(--text-muted);font-size:0.78rem;margin:0 0 10px;">
+            При муте у участника снимаются ВСЕ роли (запомнятся и вернутся при анмуте),
+            выдаётся мут-роль — в ней видно только мут-канал.
+          </p>
+          <form id="mod-mute-form" onsubmit="return modMute(event)">
+            <div class="edit-row">
+              <label>Discord ID участника</label>
+              <input type="text" id="mod-mute-user" name="user_id" placeholder="123456789012345678" required>
+            </div>
+            <div class="edit-row">
+              <label>Причина (опционально)</label>
+              <input type="text" id="mod-mute-reason" name="reason" placeholder="Спойлеры в #киновечер">
+            </div>
+            <button class="btn-primary" type="submit" style="font-size:0.82rem;padding:7px 14px;">🔒 Замутить</button>
+          </form>
+          <div id="mod-mute-status" style="font-size:0.8rem;margin-top:8px;min-height:1.2em;"></div>
+          <p class="hint" style="margin:10px 0 4px;font-size:0.78rem;">Активные муты:</p>
+          <table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
+            <thead>
+              <tr style="text-align:left;color:var(--text-muted);">
+                <th>Участник</th><th>Причина</th><th>Когда</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="mod-mutes-body"></tbody>
+          </table>
+          <div id="mod-mutes-empty" style="color:var(--text-muted);font-style:italic;padding:8px;font-size:0.78rem;">Мутов нет.</div>
+        </article>
+
+        {# — Карточка 3: управление ролями — #}
+        <article class="card" style="padding:16px;">
+          <h3 style="margin:0 0 10px;">👥 Управление ролями</h3>
+          <p style="color:var(--text-muted);font-size:0.78rem;margin:0 0 10px;">
+            Выдать или снять произвольную роль участнику вручную.
+            Мут-роль выдаётся только через «Замутить» (снятие ролей + изоляция).
+          </p>
+          <form id="mod-role-form" onsubmit="return modRoleSet(event)">
+            <div class="edit-row">
+              <label>Discord ID участника</label>
+              <input type="text" id="mod-role-user" name="user_id" placeholder="123456789012345678" required>
+            </div>
+            <div class="edit-row">
+              <label>Роль</label>
+              <select id="mod-role-select" name="role_id" style="width:100%;"></select>
+            </div>
+            <div class="edit-row">
+              <label>Действие</label>
+              <select id="mod-role-action" name="action" style="width:100%;">
+                <option value="add">Выдать роль</option>
+                <option value="remove">Снять роль</option>
+              </select>
+            </div>
+            <button class="btn-primary" type="submit" style="font-size:0.82rem;padding:7px 14px;">✅ Применить</button>
+          </form>
+          <div id="mod-role-status" style="font-size:0.8rem;margin-top:8px;min-height:1.2em;"></div>
+        </article>
       </div>
     </div>
     {% endif %}{# end if user.is_superuser #}
@@ -888,7 +986,201 @@
             el.textContent = 'Steam: —';
           });
       });
+      // v3.19.1: контекст вкладки «Модерация» (только для Матки — таб есть в DOM)
+      if (document.getElementById('tab-moderation')) { modLoad(); }
     });
+  </script>
+
+  <script>
+    // v3.19.1: Модерация — авто-роль при входе, мут (видит один канал), управление ролями.
+    // Все действия — через /api/moderation/* (require_superuser на бэкенде).
+    var MOD_ERR = {
+      'bot not ready': 'Бот не подключён — действия с ролями/мутами недоступны (запустите процесс бота)',
+      'member not found': 'Участник не найден на сервере (проверьте Discord ID)',
+      'already muted': 'Участник уже в муте',
+      'not muted': 'Участник не в муте',
+      'mute role not configured': 'Сначала настройте мут-роль (карточка «Роль при входе»)',
+      'mute channel not configured': 'Сначала настройте мут-канал (карточка «Роль при входе»)',
+      'mute role not found': 'Мут-роль не найдена на сервере (удалена?)',
+      'role not found': 'Роль не найдена на сервере',
+      'everyone role': '@everyone нельзя выдавать/снимать',
+      'managed role': 'Интеграционные роли (ботов) нельзя выдавать вручную',
+      'cannot mute bots': 'Ботов мутить нельзя',
+      'cannot mute admin': 'Администратора мутить нельзя',
+      'mute role via mute only': 'Мут-роль выдаётся только через «Замутить»',
+      'cannot manage bots': 'Ролями ботов управлять нельзя',
+      'forbidden': 'Не хватает прав у бота (проверьте роль бота и иерархию ролей)',
+      'discord error': 'Discord API вернул ошибку'
+    };
+    var MOD_NO_ROLE = '— не назначено —';
+
+    function modErr(code) { return MOD_ERR[code] || ('Ошибка: ' + code); }
+    function modStatus(id, ok, text) { setHoneyStatus(id, ok, text); }
+
+    function modFillSelect(sel, items, selectedId, noRoleLabel) {
+      sel.innerHTML = '';
+      if (noRoleLabel) {
+        var o = document.createElement('option');
+        o.value = ''; o.textContent = noRoleLabel;
+        sel.appendChild(o);
+      }
+      items.forEach(function (it) {
+        var opt = document.createElement('option');
+        opt.value = String(it.id);
+        // textContent — без innerHTML: имена ролей не должны резать разметку
+        opt.textContent = it.name + ' (' + it.id + ')';
+        if (selectedId && String(it.id) === String(selectedId)) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    }
+
+    async function modLoad() {
+      // Бот-статус
+      var botEl = document.getElementById('mod-bot-status');
+      try {
+        var ctx = await (await fetch('/api/moderation/context')).json();
+        if (!ctx.ok) {
+          if (botEl) botEl.textContent = 'Не удалось загрузить контекст: ' + (ctx.error || '');
+          return;
+        }
+        if (botEl) {
+          botEl.textContent = ctx.bot_online
+            ? '🟢 Бот онлайн — роли, муты и права каналов доступны'
+            : '🔴 Бот офлайн — доступен только просмотр/сохраниение конфига';
+        }
+        // Селекты: роли из кеша discord_roles, каналы — при живом боте
+        var roles = ctx.roles || [];
+        modFillSelect(document.getElementById('mod-auto-role'), roles,
+                      ctx.config && ctx.config.auto_role_id, MOD_NO_ROLE);
+        modFillSelect(document.getElementById('mod-mute-role'), roles,
+                      ctx.config && ctx.config.mute_role_id, MOD_NO_ROLE);
+        modFillSelect(document.getElementById('mod-role-select'), roles, null, MOD_NO_ROLE);
+        modFillSelect(document.getElementById('mod-mute-channel'), ctx.channels || [],
+                      ctx.config && ctx.config.mute_channel_id, MOD_NO_ROLE);
+        if (!roles.length) {
+          modStatus('mod-config-status', false, 'Кеш ролей пуст — нажмите «🔄 Обновить список ролей» (нужен онлайн-бот)');
+        }
+        // Таблица мутов
+        modRenderMutes(ctx.mutes || []);
+      } catch (e) {
+        if (botEl) botEl.textContent = 'Сетевая ошибка при загрузке вкладки';
+      }
+    }
+
+    function modRenderMutes(mutes) {
+      var body = document.getElementById('mod-mutes-body');
+      var empty = document.getElementById('mod-mutes-empty');
+      body.innerHTML = '';
+      empty.style.display = mutes.length ? 'none' : 'block';
+      mutes.forEach(function (m) {
+        var tr = document.createElement('tr');
+        var tdId = document.createElement('td'); tdId.textContent = String(m.user_id);
+        var tdReason = document.createElement('td'); tdReason.textContent = m.reason || '—';
+        var tdWhen = document.createElement('td'); tdWhen.textContent = (m.muted_at || '').replace('T', ' ').slice(0, 16);
+        var tdAct = document.createElement('td');
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn-ghost btn-sm';
+        btn.textContent = '🔓 Снять мут';
+        btn.onclick = (function (uid) { return function () { modUnmute(uid); }; })(m.user_id);
+        tdAct.appendChild(btn);
+        tr.appendChild(tdId); tr.appendChild(tdReason); tr.appendChild(tdWhen); tr.appendChild(tdAct);
+        body.appendChild(tr);
+      });
+    }
+
+    async function modSaveConfig(e) {
+      e.preventDefault();
+      var fd = new FormData();
+      fd.set('auto_role_id', document.getElementById('mod-auto-role').value);
+      fd.set('mute_role_id', document.getElementById('mod-mute-role').value);
+      fd.set('mute_channel_id', document.getElementById('mod-mute-channel').value);
+      try {
+        var r = await fetch('/api/moderation/config', { method: 'POST', body: fd });
+        var d = await r.json();
+        if (d.ok) { modStatus('mod-config-status', true, '✓ Конфиг сохранён'); }
+        else { modStatus('mod-config-status', false, 'Ошибка: ' + (d.error || '?')); }
+      } catch (err) { modStatus('mod-config-status', false, 'Сетевая ошибка'); }
+      return false;
+    }
+
+    async function modApplyOverwrites() {
+      modStatus('mod-config-status', true, 'Применяю права по каналам…');
+      try {
+        var r = await fetch('/api/moderation/overwrites', { method: 'POST' });
+        var d = await r.json();
+        if (d.ok) {
+          modStatus('mod-config-status', true,
+            '✓ Права применены: каналов ' + d.applied + (d.failed ? ' (не удалось: ' + d.failed + ')' : ''));
+        } else { modStatus('mod-config-status', false, modErr(d.error)); }
+      } catch (e) { modStatus('mod-config-status', false, 'Сетевая ошибка'); }
+    }
+
+    async function modSyncRoles() {
+      modStatus('mod-config-status', true, 'Синхронизирую роли…');
+      try {
+        var r = await fetch('/api/moderation/roles/sync', { method: 'POST' });
+        var d = await r.json();
+        if (d.ok) {
+          modStatus('mod-config-status', true, '✓ Синхронизировано ролей: ' + d.count);
+          modLoad();
+        } else { modStatus('mod-config-status', false, modErr(d.error)); }
+      } catch (e) { modStatus('mod-config-status', false, 'Сетевая ошибка'); }
+    }
+
+    async function modMute(e) {
+      e.preventDefault();
+      var uid = document.getElementById('mod-mute-user').value.trim();
+      if (!uid || !/^\d+$/.test(uid)) { modStatus('mod-mute-status', false, 'Discord ID — только цифры'); return false; }
+      var fd = new FormData();
+      fd.set('user_id', uid);
+      fd.set('reason', document.getElementById('mod-mute-reason').value.trim());
+      try {
+        var r = await fetch('/api/moderation/mute', { method: 'POST', body: fd });
+        var d = await r.json();
+        if (d.ok) {
+          modStatus('mod-mute-status', true, '🔒 Замучен: ' + d.user_id);
+          document.getElementById('mod-mute-form').reset();
+          modLoad();
+        } else { modStatus('mod-mute-status', false, modErr(d.error)); }
+      } catch (err) { modStatus('mod-mute-status', false, 'Сетевая ошибка'); }
+      return false;
+    }
+
+    async function modUnmute(userId) {
+      if (!confirm('Снять мут с юзера ' + userId + '? Вернутся сохранённые роли.')) return;
+      var fd = new FormData();
+      fd.set('user_id', String(userId));
+      try {
+        var r = await fetch('/api/moderation/unmute', { method: 'POST', body: fd });
+        var d = await r.json();
+        if (d.ok) {
+          modStatus('mod-mute-status', true, '🔓 Размучен: ' + d.user_id + ' (возвращено ролей: ' + d.restored + ')');
+          modLoad();
+        } else { modStatus('mod-mute-status', false, modErr(d.error)); }
+      } catch (e) { modStatus('mod-mute-status', false, 'Сетевая ошибка'); }
+    }
+
+    async function modRoleSet(e) {
+      e.preventDefault();
+      var uid = document.getElementById('mod-role-user').value.trim();
+      var rid = document.getElementById('mod-role-select').value;
+      var act = document.getElementById('mod-role-action').value;
+      if (!uid || !/^\d+$/.test(uid)) { modStatus('mod-role-status', false, 'Discord ID — только цифры'); return false; }
+      if (!rid) { modStatus('mod-role-status', false, 'Выберите роль'); return false; }
+      var fd = new FormData();
+      fd.set('user_id', uid); fd.set('role_id', rid); fd.set('action', act);
+      try {
+        var r = await fetch('/api/moderation/role', { method: 'POST', body: fd });
+        var d = await r.json();
+        if (d.ok) {
+          modStatus('mod-role-status', true,
+            (d.action === 'add' ? '✅ Роль выдана' : '✅ Роль снята') +
+            (d.already ? ' (уже было)' : '') + ' — юзер ' + d.user_id + ', роль ' + d.role_id);
+        } else { modStatus('mod-role-status', false, modErr(d.error)); }
+      } catch (err) { modStatus('mod-role-status', false, 'Сетевая ошибка'); }
+      return false;
+    }
   </script>
 {% include "_footer.html" %}
 </body>
