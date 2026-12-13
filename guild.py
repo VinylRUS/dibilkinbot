@@ -18,7 +18,7 @@ from config import settings
 log = logging.getLogger("guild")
 
 # Суффиксы guild-таблиц — единый контракт
-GUILD_TABLES = ["watched", "quotes", "winners", "wheel_items", "ratings", "movie_nights", "settings", "filmnights", "watchlist", "collections", "collection_participants", "collection_picks", "santa_events", "santa_participants", "santa_assignments", "achievements", "user_achievements", "voice_sessions", "member_activities", "discord_roles", "user_steam_games", "user_pinned_achievements", "modrinth_subs", "activity_log", "honey_ledger", "follows", "user_cosmetics", "tournaments", "tournament_matches", "tournament_votes", "tournament_ready", "santa_messages", "movie_night_rsvp", "film_comments", "cl_links", "honey_bank", "honey_bank_log", "honey_lottery_rounds", "honey_lottery_tickets", "honey_bets", "honey_bee_rounds", "honey_bee_claims", "honey_bee_feed", "honey_clans", "honey_clan_members", "honey_user_frame", "honey_frame_catalog", "moderation_mutes", "games_guess_rounds", "games_guess_guesses", "games_seabattle"]
+GUILD_TABLES = ["watched", "quotes", "winners", "wheel_items", "ratings", "movie_nights", "settings", "filmnights", "watchlist", "collections", "collection_participants", "collection_picks", "santa_events", "santa_participants", "santa_assignments", "achievements", "user_achievements", "voice_sessions", "member_activities", "discord_roles", "user_steam_games", "user_pinned_achievements", "modrinth_subs", "activity_log", "honey_ledger", "follows", "user_cosmetics", "tournaments", "tournament_matches", "tournament_votes", "tournament_ready", "santa_messages", "movie_night_rsvp", "film_comments", "cl_links", "honey_bank", "honey_bank_log", "honey_lottery_rounds", "honey_lottery_tickets", "honey_bets", "honey_bee_rounds", "honey_bee_claims", "honey_bee_feed", "honey_clans", "honey_clan_members", "honey_user_frame", "honey_frame_catalog", "moderation_mutes", "games_guess_rounds", "games_guess_guesses", "games_seabattle", "games_sb_rooms"]
 
 
 def validate_guild_id(guild_id: int | str) -> int:
@@ -759,6 +759,34 @@ GUILD_SCHEMA_TEMPLATES = {
         );
         CREATE INDEX IF NOT EXISTS idx_{table}_user ON {table}(user_discord_id);
         CREATE INDEX IF NOT EXISTS idx_{table}_started ON {table}(started_at);
+    """,
+    # === v3.20.2: «Морской бой» PVP — комнаты по коду приглашения ===
+    # Комната живёт до финала; код — 6 цифр, уникален среди открытых комнат.
+    # Ходит тот, чей turn_uid в БД; после выстрела ход переходит ОДНОМУ
+    # сопернику (мимо — переход, попадание — ход остаётся по классике? нет:
+    # в этой реализации ход строго чередуется после каждого выстрела,
+    # «корабль потоплен» не даёт доп. хода — упрощение против зависаний).
+    "games_sb_rooms": """
+        CREATE TABLE IF NOT EXISTS {table} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'waiting',      -- waiting|placing|active|finished|abandoned
+            host_uid INTEGER NOT NULL,                    -- создатель
+            guest_uid INTEGER,                            -- присоединившийся
+            host_board TEXT,                               -- JSON: ships[[r,c],...]
+            guest_board TEXT,
+            host_shots TEXT NOT NULL DEFAULT '[]',        -- выстрелы host по guest
+            guest_shots TEXT NOT NULL DEFAULT '[]',       -- выстрелы guest по host
+            turn_uid INTEGER,                             -- чей ход (placing/active)
+            winner_uid INTEGER,
+            reward INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            finished_at TEXT
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_{table}_code ON {table}(code)
+            WHERE status IN ('waiting','placing','active');
+        CREATE INDEX IF NOT EXISTS idx_{table}_host ON {table}(host_uid);
+        CREATE INDEX IF NOT EXISTS idx_{table}_guest ON {table}(guest_uid);
     """,
 }
 

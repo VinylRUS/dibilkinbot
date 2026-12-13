@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="{{ theme_from_request(request) }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Морской бой · Комната {{ code }} · DeeBeelkin</title>
+  <link rel="icon" type="image/x-icon" href="/static/favicon.ico?v={{ commit_id }}">
+  <link rel="stylesheet" href="/static/style.css?v={{ commit_id }}">
+  <style>
+    /* v3.20.2: комната PVP «Морского боя» — /games/sb/<код>.
+       Фазы: расстановка (своё поле) → бой (две доски) → финал-модал.
+       Реалтайм: WS /ws/games (room_updated) + поллинг-фоллбек 5с. */
+    .room-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 14px; }
+    .room-code-chip {
+      font-family: monospace, monospace; font-weight: 900; font-size: 1.05rem;
+      letter-spacing: 0.22em; color: var(--accent);
+      background: var(--accent-soft, rgba(255,183,3,0.12));
+      border: 1px dashed var(--accent); border-radius: 10px; padding: 8px 14px;
+    }
+    .room-status { font-size: 0.9rem; font-weight: 700; color: var(--text); }
+    .room-status.wait { color: var(--text-muted); }
+    .gr-backlink { font-size: 0.82rem; color: var(--text-muted); }
+    .gr-backlink a { color: var(--accent); text-decoration: none; }
+
+    .sb-board-wrap { display: flex; gap: 18px; flex-wrap: wrap; }
+    .sb-board-col { flex: 1; min-width: 260px; }
+    .sb-board-title { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.05em; }
+    .sb-board {
+      display: grid; grid-template-columns: repeat(11, 1fr); gap: 2px;
+      background: var(--content-bg); border: 1px solid var(--border);
+      border-radius: 10px; padding: 6px; touch-action: manipulation;
+    }
+    .sb-cell {
+      aspect-ratio: 1; border-radius: 4px; background: var(--input-bg);
+      border: 1px solid var(--border); cursor: default; font-size: 0.65rem;
+      display: flex; align-items: center; justify-content: center;
+      color: var(--text-muted); font-weight: 700;
+      transition: background 0.12s ease;
+    }
+    .sb-cell.coord { background: transparent; border: none; }
+    .sb-cell.water { cursor: pointer; }
+    .sb-cell.water:hover { border-color: var(--accent); }
+    .sb-cell.miss { background: var(--content-bg); color: var(--text-muted); cursor: default; }
+    .sb-cell.hit { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); cursor: default; }
+    .sb-cell.sunk { background: rgba(244,67,54,0.15); border-color: var(--red, #F44336); color: var(--red, #F44336); cursor: default; }
+    .sb-cell.ship { background: var(--accent-soft); border-color: var(--accent); }
+    .sb-cell.placing { cursor: pointer; }
+    .sb-cell.placing:hover { background: var(--accent-soft); border-color: var(--accent); }
+    .sb-cell.placed { background: var(--accent-soft); border-color: var(--accent); }
+    .sb-cell.forbidden { background: rgba(244,67,54,0.08); border-color: rgba(244,67,54,0.35); }
+    .sb-cell.last { outline: 2px solid var(--red, #F44336); outline-offset: -2px; }
+
+    /* фаза расстановки: панель кораблей */
+    .fleet-panel { margin: 14px 0; }
+    .fleet-pool { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+    .fleet-ship {
+      display: inline-flex; gap: 3px; padding: 8px; border-radius: 10px;
+      border: 1px solid var(--border); background: var(--content-bg);
+      cursor: grab; transition: opacity 0.15s, border-color 0.15s;
+    }
+    .fleet-ship.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .fleet-ship.done { opacity: 0.35; cursor: default; }
+    .fleet-ship i {
+      width: 22px; height: 22px; border-radius: 5px;
+      background: var(--accent-soft); border: 1px solid var(--accent);
+      display: inline-block;
+    }
+    .fleet-hint { font-size: 0.82rem; color: var(--text-muted); margin-bottom: 8px; }
+    .orient-btn {
+      padding: 8px 16px; border-radius: 10px; border: 1px solid var(--border);
+      background: var(--content-bg); color: var(--text); cursor: pointer; font-weight: 700;
+      font-family: inherit; font-size: 0.82rem;
+    }
+    .orient-btn.sel { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+    .g-btn {
+      padding: 10px 20px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--content-bg); color: var(--text); cursor: pointer; font-weight: 700;
+      font-family: inherit; font-size: 0.88rem;
+    }
+    .g-btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+    .g-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* финал */
+    .g-finale-overlay {
+      position: fixed; inset: 0; z-index: 200; display: none;
+      align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.62); backdrop-filter: blur(3px); padding: 20px;
+    }
+    .g-finale-overlay.open { display: flex; }
+    .g-finale {
+      max-width: 460px; width: 100%;
+      background: var(--card-solid, #242424); border: 1px solid var(--border);
+      border-radius: 20px; padding: 34px 26px 26px; text-align: center;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.5);
+      animation: finale-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
+    }
+    @keyframes finale-pop {
+      0% { opacity: 0; transform: scale(0.8) translateY(20px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .g-finale.won { border-color: var(--green, #4CAF50); }
+    .g-finale.lost { border-color: var(--red, #F44336); }
+    .g-finale-emoji { font-size: 3.4rem; line-height: 1; margin-bottom: 12px; }
+    .g-finale-title { font-size: 1.5rem; font-weight: 900; margin-bottom: 8px; }
+    .g-finale.won .g-finale-title { color: var(--green, #4CAF50); }
+    .g-finale.lost .g-finale-title { color: var(--red, #F44336); }
+    .g-finale-sub { color: var(--text-muted); font-size: 0.92rem; margin-bottom: 16px; }
+    .g-finale-reward {
+      display: inline-flex; align-items: center; gap: 10px;
+      background: rgba(255,183,3,0.14); border: 1px solid var(--accent, #FFB703);
+      color: var(--accent, #FFB703); font-weight: 900; font-size: 1.3rem;
+      padding: 12px 22px; border-radius: 999px; margin-bottom: 18px;
+      animation: reward-pulse 1.1s ease 0.25s 2;
+    }
+    @keyframes reward-pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.09); } }
+    .g-finale-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    .honey-drop {
+      position: fixed; z-index: 210; font-size: 1.2rem; pointer-events: none;
+      animation: drop-fly 1.4s ease-in forwards;
+    }
+    @keyframes drop-fly {
+      0% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg); }
+      100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.5) rotate(var(--rot)); }
+    }
+    .wait-blink { animation: wait-blink 1.6s ease infinite; }
+    @keyframes wait-blink { 0%,100% { opacity: 1; } 50% { opacity: 0.45; } }
+  </style>
+</head>
+<body>
+  {% include "sidebar.html" %}
+  <main class="container">
+    <p class="gr-backlink"><a href="/games/sb">← Морской бой</a></p>
+    <div class="room-head">
+      <h1 style="margin:0; font-size:1.3rem;">⚓ PVP-партия</h1>
+      <span class="room-code-chip" id="room-code" title="Код комнаты — передай другу">{{ code }}</span>
+      <span class="room-status" id="room-status">…</span>
+    </div>
+
+    <!-- Фаза расстановки -->
+    <section id="phase-placing" style="display:none;">
+      <div class="fleet-panel">
+        <div class="fleet-hint" id="placing-hint">
+          Расставь флот по стандартным правилам: корабли не касаются друг друга даже углами.
+          Выбери корабль → кликни по полю. <b>Поворот</b> — кнопка или клавиша R.
+        </div>
+        <div class="fleet-pool" id="fleet-pool"></div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+          <button class="orient-btn sel" id="orient-h" onclick="setOrient('h')">→ горизонтально</button>
+          <button class="orient-btn" id="orient-v" onclick="setOrient('v')">↓ вертикально</button>
+          <button class="g-btn" onclick="clearFleet()">Очистить</button>
+          <button class="g-btn primary" id="place-btn" onclick="placeFleet()" disabled>Готов — в бой!</button>
+        </div>
+        <div class="fleet-hint" id="place-status" style="margin-top:10px;"></div>
+      </div>
+      <div class="sb-board-wrap">
+        <div class="sb-board-col">
+          <div class="sb-board-title">Твоё поле</div>
+          <div class="sb-board" id="my-board-placing"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Фаза боя -->
+    <section id="phase-battle" style="display:none;">
+      <div class="sb-board-wrap">
+        <div class="sb-board-col">
+          <div class="sb-board-title">Поле соперника (стреляй сюда)</div>
+          <div class="sb-board" id="enemy-board"></div>
+        </div>
+        <div class="sb-board-col">
+          <div class="sb-board-title">Твоё поле</div>
+          <div class="sb-board" id="my-board"></div>
+        </div>
+      </div>
+      <div class="fleet-hint" style="margin-top:10px;">
+        💥 попадание · ❌ промах · 🔥 потоплен · победа = <b style="color:var(--accent)">+150 мёда</b> ·
+        ход строго по очереди
+      </div>
+    </section>
+
+    <!-- Ожидание соперника -->
+    <section id="phase-waiting" style="display:none;">
+      <div class="fleet-hint wait-blink" style="font-size:1rem;" id="waiting-text">
+        Ждём соперника — передай ему код комнаты…
+      </div>
+    </section>
+  </main>
+
+  <!-- финал -->
+  <div class="g-finale-overlay" id="finale-overlay">
+    <div class="g-finale" id="finale">
+      <div class="g-finale-emoji" id="finale-emoji">🎉</div>
+      <div class="g-finale-title" id="finale-title"></div>
+      <div class="g-finale-sub" id="finale-sub"></div>
+      <div class="g-finale-reward" id="finale-reward" style="display:none;"></div>
+      <div class="g-finale-actions">
+        <button class="g-btn primary" onclick="location.href='/games/sb'">Новая партия</button>
+        <button class="g-btn" onclick="location.href='/games'">К витрине</button>
+      </div>
+    </div>
+  </div>
+
+  {% include "_footer.html" %}
+
+<script>
+'use strict';
+// v3.20.2: комната PVP. Начальное состояние — SSR (initial_state из роута),
+// далее WS room_updated → перечитываем state; фоллбек — поллинг 5с.
+
+const ROOM_CODE = "{{ code }}";
+const GUILD_ID = "{{ user.current_guild_id if user.current_guild_id is defined else '' }}";
+let S = {{ initial_state | safe }};   // SSR-состояние
+
+const FLEET = [4, 3, 3, 2, 2, 2, 1, 1, 1, 1];
+let placed = [];        // [[{r,c}], ...] — расстановка игрока в этой сессии
+let poolIdx = {};       // размер → сколько ещё доступно
+let selSize = 4;
+let orient = 'h';
+let finaleShown = false;
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+// ==== рендер досок ====
+
+function boardHTML(id, clickable) {
+  let html = '<div class="sb-cell coord"></div>';
+  for (let c = 1; c <= 10; c++) html += '<div class="sb-cell coord">' + (c % 10) + '</div>';
+  for (let r = 1; r <= 10; r++) {
+    html += '<div class="sb-cell coord">' + (r % 10) + '</div>';
+    for (let c = 1; c <= 10; c++) {
+      html += '<div class="sb-cell water' + (clickable ? ' clickable' : '') +
+        '" data-r="' + (r-1) + '" data-c="' + (c-1) + '"></div>';
+    }
+  }
+  const el = document.getElementById(id);
+  el.innerHTML = html;
+  return el;
+}
+
+function cellsOf(el) {
+  return el ? Array.from(el.querySelectorAll('.sb-cell[data-r]')) : [];
+}
+
+function markCell(el, r, c, cls) {
+  const cell = el.querySelector('[data-r="' + r + '"][data-c="' + c + '"]');
+  if (cell) { cell.classList.remove('water', 'miss', 'hit', 'sunk', 'ship'); cell.classList.add(cls); }
+}
+
+// ==== фаза расстановки ====
+
+function initPool() {
+  poolIdx = {};
+  for (const s of FLEET) poolIdx[s] = (poolIdx[s] || 0) + 1;
+}
+
+function renderPool() {
+  const pool = document.getElementById('fleet-pool');
+  const sizes = [4, 3, 2, 1];
+  let html = '';
+  for (const s of sizes) {
+    const left = poolIdx[s] || 0;
+    const cnt = FLEET.filter(x => x === s).length;
+    html += '<div class="fleet-ship' + (selSize === s ? ' sel' : '') + (left === 0 ? ' done' : '') +
+      '" data-size="' + s + '" onclick="selectShip(' + s + ')" title="Кораблей ' + s + '-палубных: ' + left + '/' + cnt + '">' +
+      Array.from({length: s}, () => '<i></i>').join('') +
+      '<span style="font-size:.7rem;color:var(--text-muted);align-self:center;margin-left:4px;">×' + left + '</span>' +
+      '</div>';
+  }
+  pool.innerHTML = html;
+}
+
+function selectShip(s) {
+  if ((poolIdx[s] || 0) === 0) return;
+  selSize = s;
+  renderPool();
+}
+
+function setOrient(o) {
+  orient = o;
+  document.getElementById('orient-h').classList.toggle('sel', o === 'h');
+  document.getElementById('orient-v').classList.toggle('sel', o === 'v');
+}
+
+function shipCells(r, c, size, o) {
+  const cells = [];
+  for (let i = 0; i < size; i++) {
+    cells.push(o === 'h' ? [r, c + i] : [r + i, c]);
+  }
+  return cells;
+}
+
+function canPlace(cells) {
+  for (const [r, c] of cells) {
+    if (r < 0 || r > 9 || c < 0 || c > 9) return false;
+    for (const ship of placed) {
+      for (const cc of ship) {
+        if (Math.abs(cc[0] - r) <= 1 && Math.abs(cc[1] - c) <= 1) return false;  // охранная зона
+      }
+    }
+  }
+  return true;
+}
+
+function redrawPlacing() {
+  const el = document.getElementById('my-board-placing');
+  boardHTML('my-board-placing', false);
+  cellsOf(el).forEach(c => c.classList.add('placing'));
+  for (const ship of placed) {
+    for (const [r, c] of ship) markCell(el, r, c, 'placed');
+  }
+  document.getElementById('place-btn').disabled = placed.length !== FLEET.length;
+}
+
+function onPlacingClick(e) {
+  const cell = e.target.closest('.sb-cell[data-r]');
+  if (!cell || (poolIdx[selSize] || 0) === 0) return;
+  const r = +cell.dataset.r, c = +cell.dataset.c;
+  const cells = shipCells(r, c, selSize, orient);
+  if (!canPlace(cells)) {
+    flashPlace('Так нельзя: корабли не должны касаться или выходить за поле', true);
+    return;
+  }
+  placed.push(cells);
+  poolIdx[selSize]--;
+  // авто-переход к следующему доступному размеру
+  if (poolIdx[selSize] === 0) {
+    const next = [4, 3, 2, 1].find(s => (poolIdx[s] || 0) > 0);
+    if (next) selSize = next;
+  }
+  renderPool();
+  redrawPlacing();
+  flashPlace('Корабль поставлен (' + placed.length + '/' + FLEET.length + ')', false);
+  document.getElementById('place-status').className = 'fleet-hint';
+}
+
+function flashPlace(msg, err) {
+  const st = document.getElementById('place-status');
+  st.textContent = msg;
+  st.style.color = err ? 'var(--red, #F44336)' : 'var(--green, #4CAF50)';
+}
+
+function clearFleet() {
+  placed = [];
+  initPool();
+  selSize = 4;
+  renderPool();
+  redrawPlacing();
+}
+
+async function placeFleet() {
+  const btn = document.getElementById('place-btn');
+  btn.disabled = true;
+  try {
+    const ships = placed.map(ship => ship.map(([r, c]) => ({r: r, c: c})));
+    const r = await fetch('/api/games/sbpvp/place', {
+      method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({code: ROOM_CODE, ships: ships})
+    });
+    const d = await r.json();
+    if (!d.ok) {
+      flashPlace(d.detail || d.error || 'Расстановка отклонена', true);
+      btn.disabled = false;
+      return;
+    }
+    S = d.state;
+    render();
+  } catch (e) {
+    flashPlace('Сетевая ошибка', true);
+    btn.disabled = false;
+  }
+}
+
+// ==== общий рендер по состоянию ====
+
+function render() {
+  const st = document.getElementById('room-status');
+  document.getElementById('room-code').textContent = ROOM_CODE;
+  const phasePlacing = document.getElementById('phase-placing');
+  const phaseBattle = document.getElementById('phase-battle');
+  const phaseWaiting = document.getElementById('phase-waiting');
+
+  if (S.status === 'finished') {
+    phasePlacing.style.display = 'none';
+    phaseBattle.style.display = '';
+    renderBattle();
+    st.textContent = '';
+    if (!finaleShown) { finaleShown = true; showFinale(); }
+    return;
+  }
+
+  if (S.status === 'active') {
+    phasePlacing.style.display = 'none';
+    phaseWaiting.style.display = 'none';
+    phaseBattle.style.display = '';
+    renderBattle();
+    st.textContent = S.my_turn ? '🎯 Твой ход!' : '⏳ Ход соперника…';
+    st.className = 'room-status' + (S.my_turn ? '' : ' wait');
+    return;
+  }
+
+  // placing: я расставляю, ждём второго, или оба расставляют
+  phaseBattle.style.display = 'none';
+  const iPlaced = S.is_host ? S.host_placed : S.guest_placed;
+  if (!iPlaced) {
+    phaseWaiting.style.display = 'none';
+    phasePlacing.style.display = '';
+    if (placed.length === 0) { initPool(); renderPool(); redrawPlacing(); }
+    st.textContent = S.guest_joined
+      ? 'Соперник в комнате — расставляй флот!'
+      : 'Комната создана — жди соперника (код выше) или расставляй флот сразу';
+    st.className = 'room-status';
+  } else {
+    phasePlacing.style.display = 'none';
+    phaseWaiting.style.display = '';
+    document.getElementById('waiting-text').textContent =
+      S.guest_joined
+        ? 'Флот готов! Ждём расстановку соперника…'
+        : 'Флот готов! Ждём, когда по коду зайдёт соперник…';
+    st.textContent = 'Ожидание…';
+    st.className = 'room-status wait';
+  }
+}
+
+function renderBattle() {
+  // поле соперника: мои выстрелы (hit по my_hits, miss остальные), потопленные — sunk
+  const en = boardHTML('enemy-board', S.status === 'active' && S.my_turn);
+  for (const s of (S.my_shots || [])) {
+    markCell(en, s[0], s[1], 'miss');
+  }
+  for (const s of (S.my_hits || [])) {
+    markCell(en, s[0], s[1], 'hit');
+  }
+  for (const ship of (S.my_sunk_ships || [])) {
+    for (const s of ship) markCell(en, s[0], s[1], 'sunk');
+  }
+  if (S.last_shot && S.status === 'active') {
+    markCell(en, S.last_shot[0], S.last_shot[1],
+      (S.my_hits || []).some(h => h[0] === S.last_shot[0] && h[1] === S.last_shot[1]) ? 'hit' : 'miss');
+    const c = en.querySelector('[data-r="' + S.last_shot[0] + '"][data-c="' + S.last_shot[1] + '"]');
+    if (c) c.classList.add('last');
+  }
+  // моё поле: мои корабли + выстрелы соперника
+  const my = boardHTML('my-board', false);
+  for (const ship of (S.my_board || [])) {
+    const sunk = (S.enemy_shots || []).filter(s =>
+      ship.some(c => c[0] === s[0] && c[1] === s[1])).length >= ship.length;
+    for (const c of ship) {
+      markCell(my, c[0], c[1], 'ship');
+      const shotHere = (S.enemy_shots || []).some(s => s[0] === c[0] && s[1] === c[1]);
+      if (shotHere) markCell(my, c[0], c[1], sunk ? 'sunk' : 'hit');
+    }
+  }
+  for (const s of (S.enemy_shots || [])) {
+    const onShip = (S.my_board || []).some(ship => ship.some(c => c[0] === s[0] && c[1] === s[1]));
+    if (!onShip) markCell(my, s[0], s[1], 'miss');
+  }
+}
+
+// ==== выстрел ====
+
+async function fire(r, c) {
+  if (!S.my_turn || S.status !== 'active') return;
+  try {
+    const resp = await fetch('/api/games/sbpvp/fire', {
+      method: 'POST', credentials: 'same-origin',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({code: ROOM_CODE, r: r, c: c})
+    });
+    const d = await resp.json();
+    if (!d.ok) { console.warn(d.error); return; }
+    S = d.state;
+    render();
+  } catch (e) { console.error(e); }
+}
+
+document.addEventListener('click', (e) => {
+  const cell = e.target.closest('#enemy-board .sb-cell.water.clickable');
+  if (cell) fire(+cell.dataset.r, +cell.dataset.c);
+});
+
+// R — поворот при расстановке
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') {
+    if (document.getElementById('phase-placing').style.display !== 'none') {
+      setOrient(orient === 'h' ? 'v' : 'h');
+    }
+  }
+});
+
+document.getElementById('my-board-placing').addEventListener('click', onPlacingClick);
+
+// ==== финал ====
+
+function honeyDrops(n) {
+  const target = document.getElementById('sb-honey') || document.body;
+  const tr = target.getBoundingClientRect();
+  for (let i = 0; i < Math.min(n, 14); i++) {
+    setTimeout(() => {
+      const d = document.createElement('div');
+      d.className = 'honey-drop';
+      d.textContent = '🍯';
+      const startX = innerWidth / 2 + (Math.random() - 0.5) * 160;
+      const startY = innerHeight / 2 + (Math.random() - 0.5) * 80;
+      d.style.left = startX + 'px';
+      d.style.top = startY + 'px';
+      d.style.setProperty('--dx', (tr.left + 40 - startX) + 'px');
+      d.style.setProperty('--dy', (tr.top + 20 - startY) + 'px');
+      d.style.setProperty('--rot', (Math.random() * 360) + 'deg');
+      document.body.appendChild(d);
+      setTimeout(() => d.remove(), 1500);
+    }, i * 90);
+  }
+}
+
+function showFinale() {
+  const box = document.getElementById('finale');
+  const won = !!S.i_won;
+  box.className = 'g-finale ' + (won ? 'won' : 'lost');
+  document.getElementById('finale-emoji').textContent = won ? '🏆' : '💀';
+  document.getElementById('finale-title').textContent = won ? 'Победа!' : 'Поражение…';
+  document.getElementById('finale-sub').textContent = won
+    ? 'Флот соперника потоплен целиком!'
+    : 'Твой флот ушёл на дно. Реванш?';
+  const rw = document.getElementById('finale-reward');
+  if (won && S.reward) {
+    rw.style.display = '';
+    rw.textContent = '+' + S.reward + ' 🍯 зачислено';
+    honeyDrops(S.reward);
+    if (window.honeyRefresh) window.honeyRefresh(true);
+  } else {
+    rw.style.display = 'none';
+    if (window.honeyRefresh) window.honeyRefresh(false);
+  }
+  document.getElementById('finale-overlay').classList.add('open');
+}
+
+// ==== реалтайм: WS + поллинг-фоллбек ====
+
+async function refreshState() {
+  try {
+    const r = await fetch('/api/games/sbpvp/state?code=' + encodeURIComponent(ROOM_CODE),
+                           {credentials: 'same-origin'});
+    const d = await r.json();
+    if (d.ok) { S = d.state; render(); }
+  } catch (e) { /* сеть моргнула — следующий тик поправит */ }
+}
+
+let ws = null;
+function connectWS() {
+  try {
+    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const url = proto + '//' + location.host + '/ws/games?guild_id=' +
+                encodeURIComponent(String(GUILD_ID || '0'));
+    ws = new WebSocket(url);
+    ws.onmessage = (ev) => {
+      let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+      if (m && m.type === 'room_updated' && m.payload && m.payload.code === ROOM_CODE) {
+        refreshState();
+      }
+    };
+    ws.onclose = () => setTimeout(connectWS, 4000);
+  } catch (e) { /* поллинг-фоллбек */ }
+}
+
+// поллинг: активная фаза — каждые 5с (ход соперника), иначе 12с
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return;
+  if (S.status === 'active' && !S.my_turn) refreshState();
+  else if (S.status === 'placing' || S.status === 'waiting') refreshState();
+}, 5000);
+
+// init
+render();
+connectWS();
+</script>
+</body>
+</html>

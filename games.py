@@ -652,6 +652,8 @@ async def _sb_played_today(guild_id: int, user_discord_id: int) -> int:
 
 async def sb_state(guild_id: int, user_discord_id: int, game_id: int) -> dict:
     """Состояние игры (для перезагрузки)."""
+    # v3.20.2: закрыть зависшие партии игрока до чтения состояния
+    await sb_surrender_stale_games(guild_id, user_discord_id)
     t = _guild.guild_table(guild_id, "games_seabattle")
     async with _connect() as conn:
         async with conn.execute(
@@ -689,6 +691,9 @@ async def sb_fire(guild_id: int, user_discord_id: int, game_id: int,
     Бот стреляет случайно по необстрелянным клеткам игрока.
     """
     await ensure_games_tables(guild_id)
+    # v3.20.2: анти-зависание — просроченные партии против бота закрываются
+    # сдачей (мёд не начисляется) ДО любых операций с ними.
+    await sb_surrender_stale_games(guild_id, user_discord_id)
     t = _guild.guild_table(guild_id, "games_seabattle")
     async with _connect() as conn:
         async with conn.execute(
@@ -771,3 +776,28 @@ async def sb_fire(guild_id: int, user_discord_id: int, game_id: int,
     state["remaining_today"] = SEABATTLE_DAILY_LIMIT - await _sb_played_today(
         guild_id, user_discord_id)
     return state
+
+
+# ============================================================
+# v3.20.2: анти-зависание «Морского боя» (против бота)
+# ============================================================
+
+SB_STALE_GAME_HOURS = 48  # партия без завершения дольше этого — сдаётся
+
+
+async def sb_surrender_stale_games(guild_id: int, user_discord_id: int) -> int:
+    """Закрыть зависшие партии юзера (started_at старше 48ч, status active).
+
+    Партия помечается 'lost' (сдача), мёд не начисляется — закрывает
+    сценарий «начал игру, ушёл, партия висит в active и держит
+    sb_active_game навсегда». Возвращает число закрытых партий.
+    """
+    t = _guild.guild_table(guild_id, "games_seabattle")
+    cutoff = f"{(datetime.utcnow() - timedelta(hours=SB_STALE_GAME_HOURS)).isoformat()}"
+    async with _connect() as conn:
+        cur = await conn.execute(
+            f"UPDATE {t} SET status = 'lost', finished_at = ? "
+            f"WHERE user_discord_id = ? AND status = 'active' AND started_at < ?",
+            (_now(), int(user_discord_id), cutoff))
+        await conn.commit()
+        return cur.rowcount

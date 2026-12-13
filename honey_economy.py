@@ -601,6 +601,13 @@ async def he_bet_place(guild_id: int, user_discord_id: int, item_name: str,
             f"VALUES (?, ?, ?, 'open', ?)",
             (uid, item_name, amount, _now()))
         await conn.commit()
+    # v3.20.2: реалтайм-обновление ставок колеса — событие всем смотрящим
+    # /ws/wheel: фронт перерисовывает пул/таблицу без перезагрузки.
+    try:
+        import ws_manager
+        await ws_manager.broadcast_guild(int(guild_id), "bets_updated", {})
+    except Exception as _e:  # WS не должен ломать ставку
+        pass
     return {"ok": True, "amount": amount, "item_name": item_name,
             "balance": await _db.g_honey_balance(guild_id, uid)}
 
