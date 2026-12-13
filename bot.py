@@ -734,6 +734,14 @@ class KinovecherBot(commands.Bot):
             # but call explicitly for logging clarity)
             await db.clear_user_left(member.id)
             log.info("Auto-created profile for new member: %s (id=%s)", member.display_name, member.id)
+            # v3.19.1: авто-роль при входе — ID роли настроен Маткой в
+            # админке (mod_auto_role_id). Ошибки не роняют создание профиля.
+            try:
+                import moderation
+                if await moderation.apply_auto_role(member):
+                    log.info("Auto-role granted to new member: %s", member.id)
+            except Exception as e:
+                log.warning("Auto-role hook failed for %s: %s", member.id, e)
         except Exception as e:
             log.warning("Failed to auto-create profile for %s: %s", member.id, e)
 

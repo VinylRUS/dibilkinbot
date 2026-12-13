@@ -4004,7 +4004,9 @@ async def g_log_activity(guild_id: int, event_type: str, actor_discord_id: int,
     event_type: achievement_granted | collection_started | wheel_spun | quote_added |
                 steam_linked | watchlist_added | watched | login |
                 honey_gift | honey_bee_manual | honey_bank_adjust |
-                honey_clan_created | honey_admin_adjust (v3.18.0)
+                honey_clan_created | honey_admin_adjust (v3.18.0) |
+                mod_config | mod_overwrites | mod_mute | mod_unmute |
+                mod_role_add | mod_role_remove (v3.19.1)
     target_name: ЧЕЛОВЕОЧИТАЕМОЕ имя цели (ник получателя, название гильдии,
                 причина корректировки). Сырые Discord-ID/каналы не пишем.
     """
