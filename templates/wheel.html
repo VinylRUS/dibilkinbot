@@ -927,6 +927,11 @@
       {% if honey_bets %}
       <div class="bets-panel" id="honey-bets-panel">
         <h3>🎡 Ставки 🍯 <span style="font-size:0.7rem;color:var(--text-muted);font-weight:400;">— на сектор</span></h3>
+        {# v3.20.2: остаток на счету — в зоне ставок (на этой странице плашка
+           сайдбара скрыта, honey.js пишет баланс сюда, требование №3) #}
+        <div class="bets-balance" id="bets-balance-wrap" style="display:flex;align-items:center;gap:8px;margin-bottom:10px;padding:8px 12px;border-radius:10px;background:var(--accent-soft,rgba(255,183,3,0.12));border:1px solid var(--accent,#FFB703);font-weight:700;font-size:0.88rem;">
+          <span>🍯 На счету:</span> <span id="bets-balance">…</span>
+        </div>
         {% if not honey_bets.open %}
         <div class="bets-closed">
           {% if honey_bets.closed_reason == 'колесо крутится' %}
@@ -1045,10 +1050,13 @@
         const r = await fetch('/api/honey/bets/place', { method: 'POST', body: fd });
         const d = await r.json();
         if (d.ok) {
-          status.textContent = '✓ Ставка ' + d.amount + ' 🍯 на «' + d.item_name + '» принята. Баланс: ' + d.balance;
+          // v3.20.2: живое обновление — панель ставок перерисовывается,
+          // баланс (в зоне ставок) анимируется минусом, БЕЗ reload.
+          status.textContent = '✓ Ставка ' + d.amount + ' 🍯 на «' + d.item_name + '» принята.';
           status.style.color = 'var(--green)';
           amountInput.value = '';
-          setTimeout(function () { location.reload(); }, 900);
+          if (window.honeyUpdate) window.honeyUpdate(d.balance, -d.amount);
+          if (typeof refreshBetsPanel === 'function') refreshBetsPanel();
         } else {
           status.textContent = d.error || 'Ошибка';
           status.style.color = 'var(--red)';
@@ -1061,6 +1069,30 @@
       }
     }
   </script>
+  {# v3.20.2: honey.js — баланс в зоне ставок + анимация списания ставки.
+     На колесе нет sidebar.html, стили тоста дублируем здесь. #}
+  <style>
+    @keyframes honey-toast-fly {
+      0% { opacity: 0; transform: translateY(8px); }
+      15% { opacity: 1; transform: translateY(0); }
+      75% { opacity: 1; }
+      100% { opacity: 0; transform: translateY(-26px); }
+    }
+    .honey-toast {
+      position: fixed; left: 50%; bottom: 24px; z-index: 300;
+      transform: translateX(-50%);
+      display: flex; align-items: center; gap: 8px;
+      padding: 10px 16px; border-radius: 12px;
+      background: var(--card-solid, #242424); border: 1px solid var(--border);
+      box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+      font-weight: 800; font-size: 0.9rem;
+      animation: honey-toast-fly 2.6s ease forwards;
+      pointer-events: none;
+    }
+    .honey-toast.plus { color: var(--green, #4CAF50); }
+    .honey-toast.minus { color: var(--red, #F44336); }
+  </style>
+  <script src="/static/js/honey.js?v={{ commit_id }}"></script>
   <script src="/static/js/wheel.js?v={{ commit_id }}"></script>
   {% include "_footer.html" %}
 </body>

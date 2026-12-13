@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="{{ theme_from_request(request) }}">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Угадай игру · DeeBeelkin</title>
+  <link rel="icon" type="image/x-icon" href="/static/favicon.ico?v={{ commit_id }}">
+  <link rel="stylesheet" href="/static/style.css?v={{ commit_id }}">
+  <style>
+    /* v3.20.2: «Угадай игру» — отдельная страница /games/guessr.
+       Wordle-механика v3.20.0 + экран победы/поражения + визуальное
+       зачисление мёда (тост honey.js + конфетти). */
+    .gr-backlink { font-size: 0.82rem; color: var(--text-muted); }
+    .gr-backlink a { color: var(--accent); text-decoration: none; }
+    .g-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0 10px; }
+    .g-attempts { font-weight: 700; color: var(--text); font-size: 0.95rem; }
+    .g-attempts .num { color: var(--red); }
+    .g-reward-hint { color: var(--text-muted); font-size: 0.82rem; }
+    .g-reward-hint b { color: var(--accent); }
+    .g-remaining {
+      margin-left: auto; font-size: 0.8rem; color: var(--text-muted);
+      background: var(--content-bg); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 999px;
+    }
+    .g-answer-row { display: flex; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; position: relative; }
+    .g-answer-input {
+      flex: 1; min-width: 200px; padding: 12px 14px; font-size: 0.95rem;
+      background: var(--input-bg); border: 1px solid var(--border);
+      border-radius: 12px; color: var(--text); font-family: inherit;
+    }
+    .g-answer-btn {
+      padding: 12px 26px; border: none; border-radius: 12px; cursor: pointer;
+      background: var(--accent); color: var(--accent-text); font-weight: 800;
+      font-size: 0.9rem; font-family: inherit;
+      clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+    }
+    .g-autocomplete {
+      position: absolute; top: 100%; left: 0; right: 0; z-index: 30;
+      background: var(--card-solid); border: 1px solid var(--border);
+      border-radius: 12px; margin-top: 4px; overflow: hidden; display: none;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.18);
+    }
+    .g-autocomplete .opt { padding: 10px 14px; cursor: pointer; color: var(--text); font-size: 0.88rem; }
+    .g-autocomplete .opt:hover, .g-autocomplete .opt.sel { background: var(--accent-soft); }
+    .g-note {
+      font-size: 0.8rem; color: var(--text-muted); margin-bottom: 14px;
+      background: var(--content-bg); border: 1px solid var(--border);
+      padding: 8px 12px; border-radius: 10px;
+    }
+    .g-known { margin-bottom: 16px; }
+    .g-known h4 {
+      margin: 0 0 8px; font-size: 0.75rem; text-transform: uppercase;
+      letter-spacing: 0.06em; color: var(--text-muted);
+    }
+    .g-hint-line { display: flex; gap: 10px; font-size: 0.85rem; margin-bottom: 4px; flex-wrap: wrap; }
+    .g-hint-line .k { color: var(--text-muted); min-width: 110px; font-weight: 600; }
+    .g-hint-line .v { color: var(--text); }
+    .g-chip {
+      display: inline-flex; align-items: center; gap: 6px; margin: 2px 4px 2px 0;
+      padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 600;
+      background: var(--accent-soft); border: 1px solid var(--accent); color: var(--accent);
+    }
+    .g-review {
+      font-size: 0.85rem; color: var(--text); font-style: italic;
+      background: var(--content-bg); border-left: 3px solid var(--accent);
+      padding: 8px 12px; border-radius: 0 10px 10px 0; margin-top: 6px;
+    }
+    .g-card {
+      border: 1px solid var(--border); border-radius: 14px; padding: 14px;
+      background: var(--card-solid); margin-bottom: 12px;
+    }
+    .g-card h3 { margin: 0 0 8px; font-size: 1rem; color: var(--text); }
+    .g-card-row { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+    .g-card-row .lbl { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); width: 100%; font-weight: 700; margin-bottom: 2px; }
+    .g-tag {
+      padding: 4px 10px; border-radius: 8px; font-size: 0.75rem;
+      background: var(--content-bg); color: var(--text-muted); border: 1px solid var(--border);
+    }
+    .g-tag.hit { background: rgba(76,175,80,0.15); color: var(--green, #4CAF50); border-color: var(--green, #4CAF50); font-weight: 700; }
+    .g-arrow-chip {
+      padding: 4px 10px; border-radius: 8px; font-size: 0.78rem; font-weight: 700;
+      background: var(--content-bg); color: var(--text); border: 1px solid var(--border);
+      display: inline-flex; gap: 4px; align-items: center;
+    }
+    .g-arrow-chip .ar { color: var(--accent); }
+    .g-verdict { font-weight: 800; font-size: 0.95rem; margin-bottom: 4px; }
+    .g-verdict.win { color: var(--green, #4CAF50); }
+    .g-verdict.miss { color: var(--text-muted); }
+    .g-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .g-btn {
+      padding: 10px 20px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--content-bg); color: var(--text); cursor: pointer; font-weight: 700;
+      font-family: inherit; font-size: 0.88rem;
+    }
+    .g-btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+
+    /* === v3.20.2: ЭКРАН ПОБЕДЫ / ПОРАЖЕНИЯ (модал) === */
+    .g-finale-overlay {
+      position: fixed; inset: 0; z-index: 200; display: none;
+      align-items: center; justify-content: center;
+      background: rgba(0,0,0,0.62); backdrop-filter: blur(3px);
+      padding: 20px;
+    }
+    .g-finale-overlay.open { display: flex; }
+    .g-finale {
+      position: relative; max-width: 480px; width: 100%;
+      background: var(--card-solid, #242424); border: 1px solid var(--border);
+      border-radius: 20px; padding: 34px 26px 26px; text-align: center;
+      box-shadow: 0 24px 64px rgba(0,0,0,0.5);
+      animation: finale-pop 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
+    }
+    @keyframes finale-pop {
+      0% { opacity: 0; transform: scale(0.8) translateY(20px); }
+      100% { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    .g-finale.won { border-color: var(--green, #4CAF50); }
+    .g-finale.lost { border-color: var(--red, #F44336); }
+    .g-finale-emoji { font-size: 3.4rem; line-height: 1; margin-bottom: 12px; }
+    .g-finale-title { font-size: 1.5rem; font-weight: 900; margin-bottom: 8px; }
+    .g-finale.won .g-finale-title { color: var(--green, #4CAF50); }
+    .g-finale.lost .g-finale-title { color: var(--red, #F44336); }
+    .g-finale-sub { color: var(--text-muted); font-size: 0.92rem; margin-bottom: 16px; }
+    .g-finale-sub .target { color: var(--text); font-weight: 800; }
+    /* визуальное зачисление мёда: капли летят к плашке сайдбара */
+    .g-finale-reward {
+      display: inline-flex; align-items: center; gap: 10px;
+      background: rgba(255,183,3,0.14); border: 1px solid var(--accent, #FFB703);
+      color: var(--accent, #FFB703); font-weight: 900; font-size: 1.3rem;
+      padding: 12px 22px; border-radius: 999px; margin-bottom: 18px;
+      animation: reward-pulse 1.1s ease 0.25s 2;
+    }
+    @keyframes reward-pulse {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.09); }
+    }
+    .g-finale-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+    /* конфетти-мёд при победе */
+    .honey-drop {
+      position: fixed; z-index: 210; font-size: 1.2rem; pointer-events: none;
+      animation: drop-fly 1.4s ease-in forwards;
+    }
+    @keyframes drop-fly {
+      0% { opacity: 1; transform: translate(0, 0) scale(1) rotate(0deg); }
+      100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(0.5) rotate(var(--rot)); }
+    }
+  </style>
+</head>
+<body>
+  {% include "sidebar.html" %}
+  <main class="container">
+    <p class="gr-backlink"><a href="/games">← Все игры</a></p>
+    <h1 style="margin-bottom:4px;">🔍 Угадай игру</h1>
+    <p style="color:var(--text-muted); font-size:.88rem; margin-bottom:16px;">
+      С каждой попыткой панель открывает новую подсказку. Угадал с 1-й — ×5 мёда, с 10-й — ×0.5.
+    </p>
+
+    <div class="g-head">
+      <span class="g-attempts">ПОПЫТОК: <span class="num" id="g-attempts">–</span> / 10</span>
+      <span class="g-reward-hint">СЕЙЧАС: <b id="g-potential">+100</b> 🍯</span>
+      <span class="g-remaining" id="g-remaining"></span>
+    </div>
+
+    <div class="g-answer-row">
+      <input id="g-input" class="g-answer-input" placeholder="Начните вводить название..." autocomplete="off">
+      <button class="g-answer-btn" id="g-answer-btn" onclick="submitGuess()">ОТВЕТИТЬ</button>
+      <div class="g-autocomplete" id="g-ac"></div>
+    </div>
+    <div class="g-note" id="g-note">Отзыв откроется после 3-й попытки</div>
+
+    <div class="g-known" id="g-known" style="display:none;">
+      <h4>Что известно</h4>
+      <div id="g-hints"></div>
+    </div>
+
+    <div id="g-cards"></div>
+
+    <div class="g-actions">
+      <button class="g-btn primary" id="g-start-btn" onclick="startGuess()">▶ Новая игра</button>
+    </div>
+  </main>
+
+  <!-- v3.20.2: экран победы/поражения -->
+  <div class="g-finale-overlay" id="g-finale-overlay">
+    <div class="g-finale" id="g-finale">
+      <div class="g-finale-emoji" id="g-finale-emoji">🎉</div>
+      <div class="g-finale-title" id="g-finale-title"></div>
+      <div class="g-finale-sub" id="g-finale-sub"></div>
+      <div class="g-finale-reward" id="g-finale-reward" style="display:none;"></div>
+      <div class="g-finale-actions">
+        <button class="g-btn primary" onclick="closeFinale()">Играть ещё</button>
+        <button class="g-btn" onclick="location.href='/games'">К витрине</button>
+      </div>
+    </div>
+  </div>
+
+  {% include "_footer.html" %}
+
+<script>
+'use strict';
+// v3.20.2: фронт «Угадай игру» — логика v3.20.0 (hints/card) + экран финала
+// с визуальным зачислением мёда (honeyUpdate + капли летят к сайдбару).
+
+const G_MULTS = [5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5, 1, 0.5];
+const G_BASE = 20;
+const HINT_LABELS = {
+  genres: 'Жанры', tags: 'Метки', review: 'Отзыв', year: 'Год',
+  developer: 'Разработчик', publisher: 'Издатель', country: 'Страна'
+};
+let gState = null;
+let gRemaining = null;
+let lastRewardShown = false;   // финал показан — не спамим модалом при загрузке
+
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+function gPotential() {
+  if (!gState || gState.finished) return 0;
+  const i = Math.min(gState.attempts, 9);
+  return Math.round(G_BASE * G_MULTS[i]);
+}
+
+function renderGuess() {
+  if (!gState) {
+    document.getElementById('g-attempts').textContent = '–';
+    document.getElementById('g-potential').textContent = '+100';
+    document.getElementById('g-known').style.display = 'none';
+    document.getElementById('g-start-btn').style.display = '';
+    return;
+  }
+  document.getElementById('g-attempts').textContent = gState.attempts;
+  document.getElementById('g-potential').textContent = '+' + gPotential();
+  const remaining = gRemaining != null ? gRemaining : gState.remaining_today;
+  document.getElementById('g-remaining').textContent =
+    remaining != null ? 'Осталось игр сегодня: ' + Math.max(0, remaining) : '';
+  const hintsEl = document.getElementById('g-hints');
+  const known = document.getElementById('g-known');
+  if (gState.hints && Object.keys(gState.hints).length) {
+    known.style.display = '';
+    let html = '';
+    for (const key of ['genres', 'tags']) {
+      const arr = gState.hints[key];
+      if (!arr || !arr.length) continue;
+      html += '<div class="g-hint-line"><span class="k">' + HINT_LABELS[key] + '</span><span class="v">' +
+        arr.map(x => '<span class="g-chip">' + esc(x) + '</span>').join(' ') + '</span></div>';
+    }
+    for (const key of ['year', 'developer', 'publisher', 'country']) {
+      const v = gState.hints[key];
+      if (v == null || v === '') continue;
+      html += '<div class="g-hint-line"><span class="k">' + HINT_LABELS[key] + '</span><span class="v">' + esc(String(v)) + '</span></div>';
+    }
+    if (gState.hints.review) {
+      html += '<div class="g-review">«' + esc(gState.hints.review) + '»</div>';
+    }
+    hintsEl.innerHTML = html;
+  } else {
+    known.style.display = 'none';
+  }
+  document.getElementById('g-note').textContent = gState.attempts < 2
+    ? 'Отзыв откроется после 3-й попытки'
+    : (gState.hints.review ? 'Отзыв открыт' : 'Отзыв откроется после 3-й попытки');
+  document.getElementById('g-start-btn').style.display = gState.finished ? '' : 'none';
+}
+
+function renderCard(state) {
+  const c = state.card; if (!c) return;
+  const box = document.createElement('div');
+  box.className = 'g-card';
+  let verdict = '';
+  if (state.won) {
+    verdict = '<div class="g-verdict win">🎉 Точно! Это «' + esc(state.target_name) + '»</div>' +
+      (state.reward ? '<div class="g-verdict win">+' + state.reward + ' 🍯 (×' + state.multiplier + ')</div>' : '');
+  } else if (state.finished) {
+    verdict = '<div class="g-verdict miss">Это была «' + esc(state.target_name) + '»</div>';
+  }
+  const chip = (t, hit) => hit
+    ? '<span class="g-tag hit">' + esc(t) + ' ✓</span>'
+    : '<span class="g-tag">' + esc(t) + '</span>';
+  let rows = '';
+  if (c.genres && c.genres.length) {
+    rows += '<div class="g-card-row"><span class="lbl">Жанры</span>' +
+      c.genres.map(t => chip(t, c.genres_hit.includes(t))).join('') + '</div>';
+  }
+  if (c.tags && c.tags.length) {
+    rows += '<div class="g-card-row"><span class="lbl">Метки</span>' +
+      c.tags.map(t => chip(t, c.tags_hit.includes(t))).join('') + '</div>';
+  }
+  const arrow = c.year_arrow ? ' <span class="ar">' + c.year_arrow + '</span>' : '';
+  rows += '<div class="g-card-row"><span class="lbl">Данные</span>' +
+    (c.year != null ? '<span class="g-arrow-chip">ГОД: ' + esc(String(c.year)) + arrow + '</span>' : '') +
+    (c.country ? '<span class="g-arrow-chip">СТРАНА: ' + esc(c.country) + '</span>' : '') +
+    '</div>';
+  if (c.developer) rows += '<div class="g-card-row"><span class="lbl">Разработчик</span><span class="g-tag">' + esc(c.developer) + '</span></div>';
+  if (c.publisher) rows += '<div class="g-card-row"><span class="lbl">Издатель</span><span class="g-tag">' + esc(c.publisher) + '</span></div>';
+  box.innerHTML = '<h3>' + esc(state.guess_name) + '</h3>' + verdict + rows;
+  document.getElementById('g-cards').prepend(box);
+}
+
+// ==== v3.20.2: экран победы/поражения + визуальное зачисление мёда ====
+
+function honeyDrops(n) {
+  // капли мёда летят от центра экрана к плашке баланса в сайдбаре
+  const target = document.getElementById('sb-honey') || document.body;
+  const tr = target.getBoundingClientRect();
+  for (let i = 0; i < Math.min(n, 14); i++) {
+    setTimeout(() => {
+      const d = document.createElement('div');
+      d.className = 'honey-drop';
+      d.textContent = '🍯';
+      const startX = innerWidth / 2 + (Math.random() - 0.5) * 160;
+      const startY = innerHeight / 2 + (Math.random() - 0.5) * 80;
+      d.style.left = startX + 'px';
+      d.style.top = startY + 'px';
+      d.style.setProperty('--dx', (tr.left + 40 - startX) + 'px');
+      d.style.setProperty('--dy', (tr.top + 20 - startY) + 'px');
+      d.style.setProperty('--rot', (Math.random() * 360) + 'deg');
+      document.body.appendChild(d);
+      setTimeout(() => d.remove(), 1500);
+    }, i * 90);
+  }
+}
+
+function showFinale(state) {
+  const overlay = document.getElementById('g-finale-overlay');
+  const box = document.getElementById('g-finale');
+  const won = !!state.won;
+  box.className = 'g-finale ' + (won ? 'won' : 'lost');
+  document.getElementById('g-finale-emoji').textContent = won ? '🎉' : '💀';
+  document.getElementById('g-finale-title').textContent =
+    won ? 'Победа!' : 'Не угадал…';
+  document.getElementById('g-finale-sub').innerHTML =
+    (won ? 'Игра была: ' : 'Загаданная игра — ') +
+    '<span class="target">«' + esc(state.target_name || '…') + '»</span>' +
+    (won ? '' : '<br>Подсказки закончились — попробуй ещё раз!');
+  const rw = document.getElementById('g-finale-reward');
+  if (won && state.reward) {
+    rw.style.display = '';
+    rw.textContent = '+' + state.reward + ' 🍯 зачислено';
+    // визуальное зачисление: капли + анимация плашки в сайдбаре
+    honeyDrops(state.reward);
+    if (window.honeyRefresh) window.honeyRefresh(true);
+  } else {
+    rw.style.display = 'none';
+    if (window.honeyRefresh) window.honeyRefresh(false);
+  }
+  overlay.classList.add('open');
+}
+
+function closeFinale() {
+  document.getElementById('g-finale-overlay').classList.remove('open');
+  startGuess();
+}
+
+// ==== API ====
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw Object.assign(new Error(d.error || ('HTTP ' + r.status)), {data: d});
+  return d;
+}
+
+async function loadGuess(silent) {
+  try {
+    const d = await api('/api/games/guess/state');
+    gState = d.state;
+    gRemaining = d.remaining_today;
+    renderGuess();
+    // v3.20.2: перезагрузили страницу с завершённой игрой (won/lost) —
+    // показываем финал один раз, но БЕЗ повторной анимации мёда
+    if (gState && gState.finished && !lastRewardShown) {
+      lastRewardShown = true;
+      showFinaleResume(gState);
+    }
+  } catch (e) { console.error(e); }
+}
+
+function showFinaleResume(state) {
+  const overlay = document.getElementById('g-finale-overlay');
+  const box = document.getElementById('g-finale');
+  const won = !!state.won;
+  box.className = 'g-finale ' + (won ? 'won' : 'lost');
+  document.getElementById('g-finale-emoji').textContent = won ? '🎉' : '💀';
+  document.getElementById('g-finale-title').textContent = won ? 'Победа!' : 'Не угадал…';
+  document.getElementById('g-finale-sub').innerHTML =
+    (won ? 'Игра была: ' : 'Загаданная игра — ') +
+    '<span class="target">«' + esc(state.target_name || '…') + '»</span>';
+  document.getElementById('g-finale-reward').style.display = 'none';
+  overlay.classList.add('open');
+}
+
+async function startGuess() {
+  document.getElementById('g-cards').innerHTML = '';
+  lastRewardShown = false;
+  try {
+    const d = await api('/api/games/guess/start', {method: 'POST'});
+    gState = d.state;
+    gRemaining = d.remaining_today != null ? d.remaining_today : gRemaining;
+    renderGuess();
+  } catch (e) {
+    if (e.data && e.data.error === 'daily_limit') {
+      gRemaining = 0;
+      document.getElementById('g-remaining').textContent = 'Осталось игр сегодня: 0';
+    } else {
+      document.getElementById('g-note').textContent = 'Не удалось начать игру — попробуйте позже';
+    }
+  }
+}
+
+async function submitGuess() {
+  if (!gState || gState.finished || !gSel) return;
+  try {
+    const d = await api('/api/games/guess/answer?appid=' + gSel.appid + '&round_id=' + gState.round_id, {method: 'POST'});
+    gState = d.state;
+    renderCard(d.state);
+    renderGuess();
+    if (gState.finished) {
+      // v3.20.2: экран победы/поражения с визуальным зачислением
+      lastRewardShown = true;
+      showFinale(gState);
+    }
+  } catch (e) {
+    document.getElementById('g-note').textContent = e.message;
+  }
+  document.getElementById('g-input').value = '';
+  gSel = null;
+}
+
+// ==== автодополнение ====
+let gSel = null; let acIdx = -1;
+const input = document.getElementById('g-input');
+const ac = document.getElementById('g-ac');
+let acTimer = null;
+input.addEventListener('input', () => {
+  clearTimeout(acTimer);
+  acTimer = setTimeout(async () => {
+    const q = input.value.trim();
+    if (q.length < 2) { ac.style.display = 'none'; return; }
+    try {
+      const d = await api('/api/games/guess/search?q=' + encodeURIComponent(q));
+      if (!d.results.length) { ac.style.display = 'none'; return; }
+      ac.innerHTML = d.results.map(r =>
+        '<div class="opt" data-appid="' + r.appid + '" data-name="' + esc(r.name) + '">' + esc(r.name) + '</div>').join('');
+      ac.style.display = 'block';
+      acIdx = -1;
+    } catch (e) { ac.style.display = 'none'; }
+  }, 220);
+});
+ac.addEventListener('click', (e) => {
+  const opt = e.target.closest('.opt');
+  if (!opt) return;
+  gSel = {appid: +opt.dataset.appid, name: opt.dataset.name};
+  input.value = opt.dataset.name;
+  ac.style.display = 'none';
+});
+input.addEventListener('keydown', (e) => {
+  const opts = Array.from(ac.querySelectorAll('.opt'));
+  if (ac.style.display === 'block' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+    e.preventDefault();
+    acIdx = e.key === 'ArrowDown' ? Math.min(acIdx + 1, opts.length - 1) : Math.max(acIdx - 1, 0);
+    opts.forEach((o, i) => o.classList.toggle('sel', i === acIdx));
+    return;
+  }
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    if (gSel) submitGuess();
+  }
+});
+
+// init
+loadGuess();
+</script>
+</body>
+</html>

@@ -12,19 +12,24 @@ from conftest import client  # noqa: F401  (fixture-сессия)
 
 
 def test_games_page_renders(client):
-    """Страница /games: 200, обе игры-таба, автодополнение, стили Wordle."""
+    """v3.20.2: /games — витрина игр. Wordle-UI переехал на /games/guessr."""
     r = client.get("/games")
     assert r.status_code == 200
     html = r.text
+    # витрина: карточки-ссылки на обеих игр
     assert "Угадай игру" in html
     assert "Морской бой" in html
-    assert "Начните вводить название" in html, "поле ввода догадки"
-    assert "ОТВЕТИТЬ" in html
-    assert "ПОПЫТОК" in html, "счётчик попыток как на референсе"
-    # анкоры подсказок по раундам
-    assert "Отзыв откроется после 3-й попытки" in html
+    assert 'href="/games/guessr"' in html
+    assert 'href="/games/sb"' in html
     # сайдбар-ссылка
     assert 'href="/games"' in html
+    # Wordle-UI теперь на отдельной странице
+    g = client.get("/games/guessr")
+    assert g.status_code == 200
+    assert "Начните вводить название" in g.text, "поле ввода догадки"
+    assert "ОТВЕТИТЬ" in g.text
+    assert "ПОПЫТОК" in g.text, "счётчик попыток как на референсе"
+    assert "Отзыв откроется после 3-й попытки" in g.text
 
 
 def test_sidebar_games_icon(client):
@@ -100,9 +105,15 @@ def test_seabattle_state_none(client):
 
 
 def test_no_antifarm_wording(client):
-    """Требование сцены: в UI НЕТ слова «антифарм» — только «осталось игр»."""
-    r = client.get("/games")
-    assert "антифарм" not in r.text.lower()
-    assert "Осталось игр" not in r.text or "remaining" in r.text  # плейсхолдер из JS
-    # JS рендерит текст динамически: проверяем строку-шаблон
-    assert "Осталось игр сегодня: ' +" in r.text or "Осталось игр сегодня:" in r.text
+    """Требование сцены: в UI НЕТ слова «антифарм» — только «осталось игр».
+    v3.20.2: плашки лимитов — на страницах игр (/games/guessr, /games/sb)."""
+    for path in ("/games", "/games/guessr", "/games/sb"):
+        r = client.get(path)
+        assert r.status_code == 200
+        assert "антифарм" not in r.text.lower()
+    g = client.get("/games/guessr").text
+    sb = client.get("/games/sb?mode=bot").text
+    assert ("Осталось игр сегодня: ' +" in g or "Осталось игр сегодня:" in g), \
+        "строка-шаблон лимита на странице Wordle"
+    assert ("Осталось игр сегодня: ' +" in sb or "Осталось игр сегодня:" in sb), \
+        "строка-шаблон лимита на странице морского боя"

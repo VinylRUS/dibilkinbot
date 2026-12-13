@@ -1133,6 +1133,9 @@ function connectWS() {
         case 'spin_started':   handleSpinStarted(msg.payload, false); break;
         case 'spin_completed': handleSpinCompleted(msg.payload); break;
         case 'hub_gif_changed': setHubGif(msg.payload && msg.payload.url || null); break;  // v3.8.0
+        // v3.20.2: реалтайм-обновление ставок — перерисовать пул/таблицу
+        // ставок без перезагрузки (ставка от любого участника гильдии)
+        case 'bets_updated':  handleBetsUpdated(); break;
         case 'error':          handleWSError(msg.payload); break;
         default: break;
       }
@@ -1368,6 +1371,65 @@ async function addTestItem() {
   } catch (e) {
     showTestMsg('Сетевая ошибка: ' + (e?.message || e), 'error');
   }
+}
+
+// =================================================================
+// === v3.20.2: ставки — реалтайм-обновление ======================
+// =================================================================
+// Пул/таблица ставок перерисовываются по WS-событию bets_updated
+// (broadcast из he_bet_place) — без перезагрузки страницы.
+function handleBetsUpdated() {
+  refreshBetsPanel();
+}
+
+// Перетянуть данные ставок и перерисовать панель. На страницах без
+// блока ставок (.bets-panel) — no-op.
+async function refreshBetsPanel() {
+  const panel = document.getElementById('honey-bets-panel');
+  if (!panel) return;
+  try {
+    const r = await fetch('/api/honey/bets', { credentials: 'same-origin' });
+    const d = await r.json();
+    if (!d || !d.ok) return;
+    renderBets(d);
+    if (window.honeyRefresh) window.honeyRefresh(true);  // баланс мог измениться
+  } catch (e) { /* сеть моргнула — следующий bets_updated поправит */ }
+}
+
+// Нарисовать пул и таблицу ставок в панели (живые ставки, аватарки).
+function renderBets(d) {
+  const panel = document.getElementById('honey-bets-panel');
+  if (!panel) return;
+  let poolEl = document.getElementById('bets-pool');
+  if (!poolEl) {
+    poolEl = document.createElement('div');
+    poolEl.id = 'bets-pool';
+    poolEl.className = 'bets-pool';
+    panel.insertBefore(poolEl, panel.querySelector('.bets-mini') || null);
+  }
+  poolEl.innerHTML = 'Открытый пул: <b>' + (d.pool || 0) + '</b> мёда · ставок: ' +
+                     (d.bets ? d.bets.length : 0);
+  let table = document.getElementById('bets-live-table');
+  if (!table) {
+    table = document.createElement('table');
+    table.id = 'bets-live-table';
+    table.className = 'bets-mini';
+    panel.appendChild(table);
+  }
+  const rows = (d.bets || []).map(b =>
+    '<tr><td><a class="bets-user" href="/u/' + b.user_discord_id + '">' +
+    '<img class="bets-avatar" src="/avatars/' + b.user_discord_id + '" alt="" width="20" height="20">' +
+    '<span>' + escHtml(b.name || ('User#' + b.user_discord_id)) + '</span></a></td>' +
+    '<td class="bets-item">' + escHtml(b.item_name || '') + '</td>' +
+    '<td class="bets-amount">' + (b.amount || 0) + '</td></tr>');
+  table.innerHTML = rows.length
+    ? '<tr><th>Участник</th><th>Сектор</th><th>Мёд</th></tr>' + rows.join('')
+    : '';
+}
+
+function escHtml(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g,
+    c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
 
 // =================================================================

@@ -101,6 +101,16 @@
     </a>
   </div>
 
+  {# v3.20.2: плашка мёда — на всех страницах со сайдбаром. На колесе
+     (/wheel) JS-хелпер honey.js прячет её: там остаток показывается в
+     зоне ставок. Баланс подгружается асинхронно (не блокируем рендер),
+     анимация зачисления — flash-эффект в honey.js. #}
+  <a href="/honey" class="sb-honey" id="sb-honey" title="Кошелёк «Мёд»" style="text-decoration:none;">
+    <span class="sb-honey-icon">🍯</span>
+    <span class="sb-honey-balance" id="sb-honey-balance">…</span>
+    <span class="sb-honey-delta" id="sb-honey-delta" hidden></span>
+  </a>
+
   <nav class="sidebar-nav">
     <a href="/" class="sb-item {% if active == 'dashboard' %}active{% endif %}" title="Дашборд">
       {{ sb_icon('dashboard') }}
@@ -746,3 +756,60 @@ else window.initStarHover();
   }, { passive: true });
 })();
 </script>
+
+<style>
+  /* v3.20.2: плашка мёда в сайдбаре — на всех страницах со сайдбаром */
+  .sb-honey {
+    display: flex; align-items: center; gap: 8px;
+    margin: 10px 14px 4px; padding: 8px 12px;
+    border-radius: 12px; cursor: pointer;
+    background: var(--accent-soft, rgba(255, 183, 3, 0.12));
+    border: 1px solid var(--accent, #FFB703);
+    color: var(--text); font-size: 0.85rem; font-weight: 700;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+  .sb-honey:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255,183,3,0.25); }
+  .sb-honey-balance { flex: 1; }
+  .sb-honey-delta {
+    font-size: 0.78rem; font-weight: 800; padding: 2px 8px; border-radius: 999px;
+  }
+  .sb-honey-delta.plus { background: rgba(76,175,80,0.2); color: var(--green, #4CAF50); }
+  .sb-honey-delta.minus { background: rgba(244,67,54,0.18); color: var(--red, #F44336); }
+  /* v3.20.2: анимация зачисления/списания — плашка вспыхивает и подпрыгивает */
+  @keyframes sb-honey-flash-up {
+    0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(76,175,80,0.6); }
+    40% { transform: scale(1.08); box-shadow: 0 0 0 10px rgba(76,175,80,0); }
+    100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(76,175,80,0); }
+  }
+  @keyframes sb-honey-flash-down {
+    0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(244,67,54,0.6); }
+    40% { transform: scale(0.94); box-shadow: 0 0 0 10px rgba(244,67,54,0); }
+    100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(244,67,54,0); }
+  }
+  .sb-honey.flash-up { animation: sb-honey-flash-up 0.9s ease; }
+  .sb-honey.flash-down { animation: sb-honey-flash-down 0.9s ease; }
+  /* v3.20.2: всплывающий тост зачисления у плашки */
+  @keyframes honey-toast-fly {
+    0% { opacity: 0; transform: translateY(8px); }
+    15% { opacity: 1; transform: translateY(0); }
+    75% { opacity: 1; }
+    100% { opacity: 0; transform: translateY(-26px); }
+  }
+  .honey-toast {
+    position: fixed; left: 84px; bottom: 24px; z-index: 300;
+    display: flex; align-items: center; gap: 8px;
+    padding: 10px 16px; border-radius: 12px;
+    background: var(--card-solid, #242424); border: 1px solid var(--border);
+    box-shadow: 0 8px 24px rgba(0,0,0,0.3);
+    font-weight: 800; font-size: 0.9rem;
+    animation: honey-toast-fly 2.6s ease forwards;
+    pointer-events: none;
+  }
+  .honey-toast.plus { color: var(--green, #4CAF50); }
+  .honey-toast.minus { color: var(--red, #F44336); }
+  @media (max-width: 900px) {
+    .honey-toast { left: 16px; bottom: 76px; }
+  }
+</style>
+
+<script src="/static/js/honey.js?v={{ commit_id }}"></script>
