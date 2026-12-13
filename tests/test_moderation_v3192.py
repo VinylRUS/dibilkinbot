@@ -142,3 +142,20 @@ def test_adminpanel_tab_has_autosync_js(client):
     assert "roles/sync', { method: 'POST' }" in html
     assert "modLoad._autoSynced" in html
     assert "HTTP ' + r.status" in html
+
+
+def test_sidebar_custom_select_rebuilds_on_fill(client):
+    """РЕГРЕСС-ГВАРД v3.19.3 (корень инцидента «пустые селекты»):
+    upgradeSelects в sidebar.html должен следить за childList
+    (JS-заполнение option'ами ПОСЛЕ апгрейда) и перестраивать
+    div-опции/триггер — иначе кастомные дропдауны навсегда пустые."""
+    from pathlib import Path
+    sidebar = Path(__file__).resolve().parent.parent / "templates" / "sidebar.html"
+    html = sidebar.read_text(encoding="utf-8")
+    assert "childList: true" in html, (
+        "MutationObserver не следит за childList — дропдауны, заполненные "
+        "JS после upgradeSelects (вкладка Модерация, ачивки), останутся пустыми")
+    assert "optionsDiv.innerHTML = ''" in html, (
+        "rebuildOptions должен перестраивать div-опции при изменении select")
+    # value-обсервер тоже должен остаться (FormData-синхронизация)
+    assert "attributeFilter: ['value']" in html

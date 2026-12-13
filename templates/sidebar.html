@@ -326,16 +326,44 @@ window.upgradeSelects = function() {
     original.parentNode.insertBefore(wrapper, original.nextSibling);
 
     // Синхронизация: если select меняется через JS, обновляем custom
-    const observer = new MutationObserver(() => {
+    // v3.19.3: следим НЕ только за value, но и за childList (options) —
+    // инцидент «пустые селекты во вкладке Модерация»: upgradeSelects
+    // апгрейдил селект ДО того, как JS (modLoad и др.) заполнил его
+    // option'ами → триггер и div-опции оставались пустыми навсегда.
+    const rebuildOptions = () => {
       const selectedOpt = original.options[original.selectedIndex];
-      if (selectedOpt) {
-        trigger.textContent = selectedOpt.text;
-        optionsDiv.querySelectorAll('.custom-select-option').forEach(o => {
-          o.classList.toggle('selected', o.dataset.value === selectedOpt.value);
+      trigger.textContent = selectedOpt ? selectedOpt.text : '';
+      optionsDiv.innerHTML = '';
+      Array.from(original.options).forEach(opt => {
+        const optDiv = document.createElement('div');
+        optDiv.className = 'custom-select-option';
+        if (opt.selected) optDiv.classList.add('selected');
+        optDiv.textContent = opt.text;
+        optDiv.dataset.value = opt.value;
+        const color = opt.dataset.color || opt.getAttribute('data-color');
+        if (color) {
+          const dot = document.createElement('span');
+          dot.className = 'option-color-dot';
+          dot.style.background = color;
+          optDiv.insertBefore(dot, optDiv.firstChild);
+        }
+        optDiv.addEventListener('click', (e) => {
+          e.stopPropagation();
+          original.value = optDiv.dataset.value;
+          original.dispatchEvent(new Event('change', {bubbles: true}));
+          trigger.textContent = optDiv.textContent;
+          optionsDiv.querySelectorAll('.custom-select-option').forEach(o => o.classList.remove('selected'));
+          optDiv.classList.add('selected');
+          wrapper.classList.remove('open');
         });
-      }
+        optionsDiv.appendChild(optDiv);
+      });
+    };
+    const observer = new MutationObserver(() => rebuildOptions());
+    observer.observe(original, {
+      attributes: true, attributeFilter: ['value'],
+      childList: true,  // v3.19.3: JS-заполнение option'ами (modFillSelect и т.п.)
     });
-    observer.observe(original, {attributes: true, attributeFilter: ['value']});
   });
 
   // Закрытие при клике вне
