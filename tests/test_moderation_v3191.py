@@ -487,14 +487,14 @@ def test_roles_sync_offline(client, offline_bot):
 # ============================================================
 
 def test_changelog_top_is_latest_version():
-    """Верхняя запись CHANGELOG.md — v3.19.1/v3.19.2 с публичными секциями:
-    бот постит апдейт при деплое (last_announced != верхняя версия)."""
+    """Верхняя запись CHANGELOG.md — версия с публичными секциями:
+    бот постит апдейт при деплое (last_announced != верхняя версия).
+    Гвардж не привязан к номеру — версия меняется каждый фикс."""
     import changelog_parser
     entries = changelog_parser.parse_changelog("CHANGELOG.md")
     assert entries, "CHANGELOG пуст"
     top = entries[0]
-    # v3.19.2 — фикс инцидента с пустыми селектами; гвардж допускает обе
-    assert top.version in ("v3.19.1", "v3.19.2"), top.version
+    assert top.version.startswith("v3.19."), f"неожиданная верхняя версия: {top.version}"
     assert top.public_sections, f"у {top.version} нет публичных секций — апдейт не постится"
 
 
