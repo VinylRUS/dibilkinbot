@@ -169,14 +169,17 @@
       {{ sb_icon('features') }}
       <span class="sb-item-label">Настройки</span>
     </a>
-    {# v3.13: ChaosLedger — только для Матки (superuser). Realtime экономика/рынок/квесты/аудит.
-       v3.18.0: иконка исчезает когда модуль ChaosLedger выключен (тумблер в админке → Фичи). #}
+    {# v3.20.0: ChaosLedger ОТКЛЮЧЁН — пункт убран из сайдбара (мёд
+       начисляется в панели «Мёд»). Роутеры /ledger и /ws/chaosledger
+       не монтируются в web.py. Восстановление: вернуть блок ниже +
+       монтирование в web.py + cog в bot.py.
     {% if user.is_superuser and chaosledger_enabled() %}
     <a href="/ledger" class="sb-item {% if active == 'ledger' %}active{% endif %}" title="ChaosLedger">
       {{ sb_icon('ledger') }}
       <span class="sb-item-label">Ledger</span>
     </a>
     {% endif %}
+    #}
     {% endif %}
   </nav>
 

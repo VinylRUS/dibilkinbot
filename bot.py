@@ -24,7 +24,9 @@ from discord.ext import commands
 import crypto
 import db
 import telegram
-from cl_commands import ChaosLedgerCog
+# v3.20.0: ChaosLedgerCog отключён — модуль ChaosLedger снят с продажи
+# (мёд начисляется в панели «Мёд»). Файл cl_commands.py остаётся в репо.
+# from cl_commands import ChaosLedgerCog
 from config import settings
 from telegram import send_message, tg_escape
 
@@ -416,7 +418,8 @@ class KinovecherBot(commands.Bot):
             ("WatchlistCog", WatchlistCog),
             ("SettingsCog", SettingsCog),
             ("LinkCog", LinkCog),
-            ("ChaosLedgerCog", ChaosLedgerCog),
+            # v3.20.0: ChaosLedger отключён — cog не грузим
+            # ("ChaosLedgerCog", ChaosLedgerCog),
         ]
         for name, cls in cogs:
             try:

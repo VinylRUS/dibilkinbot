@@ -56,13 +56,14 @@ def test_adminpanel_features_stays_on_tab(client):
         "tg_crosspost_quotes": "on",
         "santa_enabled": "on",
         "db_backup_enabled": "on",
-        "cl_ws_enabled": "on",
         "modrinth_enabled": "on",
     }, follow_redirects=False)
     assert r.status_code == 303
     assert r.headers["location"] == "/adminpanel?tab=features&saved=1"
     assert run_async(db.get_setting("modrinth_enabled")) == "1"
-    assert run_async(db.get_setting("cl_ws_enabled")) == "1"
+    # v3.20.0: ChaosLedger отключён — форма больше не сохраняет тумблер,
+    # поле cl_ws_enabled игнорируется (роутера у формы нет)
+    assert run_async(db.get_setting("cl_ws_enabled")) is None
     # редирект ведёт на админку с баннером — проверяем рендер вкладки
     page = client.get("/adminpanel?tab=features&saved=1")
     assert page.status_code == 200
@@ -104,18 +105,17 @@ def test_modrinth_toggle_hides_icon_and_page(client):
     assert client.get("/modpacks").status_code == 200
 
 
-def test_chaosledger_toggle_hides_icon_and_page(client):
-    run_async(db.set_setting("cl_ws_enabled", "0"))
+def test_chaosledger_disabled_icon_and_page_gone(client):
+    """v3.20.0: ChaosLedger ОТКЛЮЧЁН навсегда — иконки в сайдбаре нет,
+    страница /ledger закрыта (роутер не смонтирован) НЕЗАВИСИМО от
+    значения cl_ws_enabled в БД (легаси-ключ мог остаться = "1")."""
+    run_async(db.set_setting("cl_ws_enabled", "1"))  # даже если был включён
     _cache_warm("cl_ws_enabled")
     html = client.get("/").text
-    assert 'href="/ledger"' not in html
-    assert client.get("/ledger").status_code == 404
-
-    run_async(db.set_setting("cl_ws_enabled", "1"))
-    _cache_warm("cl_ws_enabled")
-    html2 = client.get("/").text
-    assert 'href="/ledger"' in html2
-    assert client.get("/ledger").status_code == 200
+    assert 'href="/ledger"' not in html, "пункт сайдбара убран"
+    assert client.get("/ledger").status_code == 404, "роутер /ledger не смонтирован"
+    # чистим легаси-ключ, чтобы не протекал в другие тесты
+    run_async(db.delete_setting("cl_ws_enabled"))
 
 
 def test_modrinth_monitor_skips_when_disabled(monkeypatch):
