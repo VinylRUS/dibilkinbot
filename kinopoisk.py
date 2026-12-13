@@ -41,15 +41,15 @@ class KPDeyError(Exception):
 
 
 async def get_token() -> str | None:
-    """Получить X-API-KEY из БД или env."""
-    raw = await db.get_setting("kinopoisk_token")
-    if raw:
-        try:
-            from crypto import decrypt
-            return decrypt(raw)
-        except Exception:
-            return None
-    return getattr(settings, "kinopoisk_token", None) or None
+    """Получить X-API-KEY из БД или env.
+
+    v3.20.0 (дедупликация): делегирует в bot.get_token — общий паттерн
+    «токен из БД (зашифрован) с fallback на env» был продублирован.
+    bot.get_token теперь тоже устойчив к повреждённому ключу (None).
+    """
+    from bot import get_token as _get_token
+    return await _get_token("kinopoisk_token",
+                            getattr(settings, "kinopoisk_token", None))
 
 
 def _headers(token: str) -> dict[str, str]:

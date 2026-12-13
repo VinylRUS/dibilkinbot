@@ -369,9 +369,15 @@ def _set_bot_running(running: bool):
 # === Токены: приоритет из БД (зашифрованы), fallback на env ===
 
 async def get_token(key: str, env_value: str | None) -> str | None:
+    """v3.20.0: расшифровка через try/except — повреждённый ключ в БД
+    возвращает None (не роняет вызов), как в kinopoisk.get_token.
+    Дедупликация: kinopoisk.get_token теперь делегирует сюда."""
     raw = await db.get_setting(key)
     if raw:
-        return crypto.decrypt(raw)
+        try:
+            return crypto.decrypt(raw)
+        except Exception:
+            return None
     return env_value
 
 

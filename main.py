@@ -40,6 +40,14 @@ try:
 except Exception as _e:  # pragma: no cover - защита изоляции модуля
     logging.getLogger("main").warning("moderation module disabled: %s", _e)
 
+# v3.20.0: игры за мёд — «Угадай игру по тегам» (Wordle) и «Морской бой»
+# (/games + /api/games/*). Изолированный роутер, падение модуля не роняет бот.
+try:
+    import games_routes  # noqa: E402
+    app.include_router(games_routes.router)
+except Exception as _e:  # pragma: no cover - защита изоляции модуля
+    logging.getLogger("main").warning("games module disabled: %s", _e)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
