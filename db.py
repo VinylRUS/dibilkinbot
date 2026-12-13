@@ -151,6 +151,17 @@ CREATE TABLE IF NOT EXISTS ratings (
 );
 CREATE INDEX IF NOT EXISTS idx_ratings_winner ON ratings(winner_id);
 CREATE INDEX IF NOT EXISTS idx_ratings_user ON ratings(user_discord_id);
+
+-- === НОВОЕ v3.20.0: каталог игр для «Угадай игру по тегам» ===
+-- Кеш Steam appdetails (метаданные игры: год/студия/издатель/страна/жанры/
+-- метки/краткое описание). Глобальная таблица — игры общие для всех гильдий;
+-- TTL кеша 14 дней (см. games.game_meta).
+CREATE TABLE IF NOT EXISTS games_catalog (
+    appid INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    meta_json TEXT NOT NULL,           -- JSON: year/developer/publisher/country/genres/tags/review
+    fetched_at TEXT NOT NULL           -- ISO8601
+);
 """
 
 

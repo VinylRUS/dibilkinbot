@@ -18,7 +18,7 @@ from config import settings
 log = logging.getLogger("guild")
 
 # Суффиксы guild-таблиц — единый контракт
-GUILD_TABLES = ["watched", "quotes", "winners", "wheel_items", "ratings", "movie_nights", "settings", "filmnights", "watchlist", "collections", "collection_participants", "collection_picks", "santa_events", "santa_participants", "santa_assignments", "achievements", "user_achievements", "voice_sessions", "member_activities", "discord_roles", "user_steam_games", "user_pinned_achievements", "modrinth_subs", "activity_log", "honey_ledger", "follows", "user_cosmetics", "tournaments", "tournament_matches", "tournament_votes", "tournament_ready", "santa_messages", "movie_night_rsvp", "film_comments", "cl_links", "honey_bank", "honey_bank_log", "honey_lottery_rounds", "honey_lottery_tickets", "honey_bets", "honey_bee_rounds", "honey_bee_claims", "honey_bee_feed", "honey_clans", "honey_clan_members", "honey_user_frame", "honey_frame_catalog", "moderation_mutes"]
+GUILD_TABLES = ["watched", "quotes", "winners", "wheel_items", "ratings", "movie_nights", "settings", "filmnights", "watchlist", "collections", "collection_participants", "collection_picks", "santa_events", "santa_participants", "santa_assignments", "achievements", "user_achievements", "voice_sessions", "member_activities", "discord_roles", "user_steam_games", "user_pinned_achievements", "modrinth_subs", "activity_log", "honey_ledger", "follows", "user_cosmetics", "tournaments", "tournament_matches", "tournament_votes", "tournament_ready", "santa_messages", "movie_night_rsvp", "film_comments", "cl_links", "honey_bank", "honey_bank_log", "honey_lottery_rounds", "honey_lottery_tickets", "honey_bets", "honey_bee_rounds", "honey_bee_claims", "honey_bee_feed", "honey_clans", "honey_clan_members", "honey_user_frame", "honey_frame_catalog", "moderation_mutes", "games_guess_rounds", "games_guess_guesses", "games_seabattle"]
 
 
 def validate_guild_id(guild_id: int | str) -> int:
@@ -713,6 +713,52 @@ GUILD_SCHEMA_TEMPLATES = {
             muted_by INTEGER,
             muted_at TEXT NOT NULL
         );
+    """,
+    # === v3.20.0: Игры за мёд — «Угадай игру по тегам» (Wordle) ===
+    # Один раунд = одна загаданная игра; 10 попыток; выплата по попытке.
+    "games_guess_rounds": """
+        CREATE TABLE IF NOT EXISTS {table} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_discord_id INTEGER NOT NULL,
+            appid INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active',
+            attempts INTEGER NOT NULL DEFAULT 0,
+            started_at TEXT NOT NULL,
+            finished_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_{table}_user ON {table}(user_discord_id);
+        CREATE INDEX IF NOT EXISTS idx_{table}_started ON {table}(started_at);
+    """,
+    # Догадки раунда: попытка №, appid, correct — история для перезагрузки.
+    "games_guess_guesses": """
+        CREATE TABLE IF NOT EXISTS {table} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            round_id INTEGER NOT NULL,
+            appid INTEGER NOT NULL,
+            correct INTEGER NOT NULL DEFAULT 0,
+            attempt_no INTEGER NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_{table}_round ON {table}(round_id);
+    """,
+    # === v3.20.0: «Морской бой» — 10×10, победа +100 мёда, ≤5 игр/день ===
+    # Доски/выстрелы — JSON (мало запросов, много клеток). hit_cells —
+    # выстрелы игрока, попавшие в корабли бота (для рендера после перезагрузки).
+    "games_seabattle": """
+        CREATE TABLE IF NOT EXISTS {table} (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_discord_id INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'active',
+            player_board TEXT NOT NULL,
+            enemy_board TEXT NOT NULL,
+            player_shots TEXT NOT NULL DEFAULT '[]',
+            enemy_shots TEXT NOT NULL DEFAULT '[]',
+            hit_cells TEXT NOT NULL DEFAULT '[]',
+            started_at TEXT NOT NULL,
+            finished_at TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_{table}_user ON {table}(user_discord_id);
+        CREATE INDEX IF NOT EXISTS idx_{table}_started ON {table}(started_at);
     """,
 }
 

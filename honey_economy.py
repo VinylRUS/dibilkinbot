@@ -780,29 +780,38 @@ async def ensure_bee_v318(guild_id: int) -> None:
     """v3.18.0: ленивая миграция — колонка tier в honey_bee_rounds + таблица
     honey_bee_feed (для существующих БД; свежие гильдии получают всё из
     guild.init_guild_tables). Идемпотентна, раз на процесс/гильдию.
+
+    v3.20.0: ИНЦИДЕНТ «пчела сама не вылетает». В прод-БД гильдия жила
+    БЕЗ honey-таблиц: гильдия зарегистрирована до v3.15, init_guild_tables
+    при on_ready не создал honey-таблицы → bee_loop ловил OperationalError
+    per-guild и молча скипал пчелу вечно. Теперь ensure прогоняет ВСЕ
+    honey-схемы из guild.GUILD_SCHEMA_TEMPLATES (CREATE TABLE IF NOT
+    EXISTS — идемпотентно) + дедуп-миграцию леджера. Это чинит и луп,
+    и ручной запуск, и любые honey-функции на «старых» гильдиях.
     """
     gid = int(guild_id)
     if gid in _bee_v318_ready:
         return
-    t_rounds = _guild.guild_table(gid, "honey_bee_rounds")
-    t_feed = _guild.guild_table(gid, "honey_bee_feed")
+    # v3.20.0: полный ленивый init honey-таблиц (schema идентична init_guild_tables)
+    import guild as _guild_mod
+    honey_bases = [b for b in _guild_mod.GUILD_TABLES if b.startswith("honey_")]
     async with _connect() as conn:
+        for base in honey_bases:
+            table = _guild.guild_table(gid, base)
+            schema = _guild_mod.GUILD_SCHEMA_TEMPLATES[base].format(table=table)
+            await conn.executescript(schema)
+        t_rounds = _guild.guild_table(gid, "honey_bee_rounds")
         async with conn.execute(f"PRAGMA table_info({t_rounds})") as cur:
             cols = {r[1] for r in await cur.fetchall()}
         if cols and "tier" not in cols:
             await conn.execute(
                 f"ALTER TABLE {t_rounds} ADD COLUMN tier TEXT NOT NULL DEFAULT 'common'")
             log.info("v3.18.0 lazy migration: tier added to %s", t_rounds)
-        await conn.execute(
-            f"CREATE TABLE IF NOT EXISTS {t_feed} ("
-            f"id INTEGER PRIMARY KEY AUTOINCREMENT, "
-            f"round_id INTEGER, kind TEXT NOT NULL, "
-            f"tier TEXT NOT NULL DEFAULT 'common', user_discord_id INTEGER, "
-            f"amount INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)")
-        await conn.execute(
-            f"CREATE INDEX IF NOT EXISTS idx_{t_feed}_created ON {t_feed}(created_at)")
+        # дедуп-миграция леджера (ensure_dedupe — с собственным ready-флагом)
         await conn.commit()
+    await ensure_dedupe(gid)
     _bee_v318_ready.add(gid)
+    log.info("v3.20.0 lazy ensure: honey tables ensured for guild %s", gid)
 
 
 async def he_bee_round_create(guild_id: int, channel_id: int, message_id: int,
@@ -842,6 +851,7 @@ async def he_bee_claim(guild_id: int, round_id: int, user_discord_id: int) -> in
     гонки невозможны даже при одновременных реакциях.
     Возвращает позицию 1..3 или None (вне тройки / уже клеймил / раунд закрыт).
     """
+    await ensure_bee_v318(guild_id)  # v3.20.0: симметричный ensure (идемпотентен)
     table = _guild.guild_table(guild_id, "honey_bee_claims")
     async with _connect() as conn:
         cur = await conn.execute(
@@ -897,7 +907,16 @@ async def he_bee_stale_rounds(guild_id: int, max_minutes: int = HONEY_BEE_WINDOW
 
 
 async def he_bee_has_open_recent(guild_id: int, minutes: int) -> bool:
-    """Есть ли открытый раунд пчелы моложе `minutes` — кулдаун постинга новых."""
+    """Есть ли открытый раунд пчелы моложе `minutes` — кулдаун постинга новых.
+
+    v3.20.0: ensure_bee_v318 — ленивое создание таблиц. ИНЦИДЕНТ «пчела
+    сама не вылетает»: в прод-БД гильдия жила БЕЗ honey-таблиц (гильдия
+    зарегистрирована до v3.15, init_guild_tables при on_ready не создал
+    honey-таблицы). bee_loop ловил OperationalError per-guild и молча
+    скипал пчелу вечно — ручной запуск при этом работал, потому что
+    он тоже шёл через эти же функции после успешного ensure.
+    """
+    await ensure_bee_v318(guild_id)
     t_rounds = _guild.guild_table(guild_id, "honey_bee_rounds")
     cutoff = (datetime.utcnow() - timedelta(minutes=int(minutes))).isoformat()
     async with _connect() as conn:

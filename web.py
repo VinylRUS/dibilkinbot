@@ -1088,10 +1088,8 @@ KNOWN_TOKENS = [
     ("steam_api_key", "Steam Web API Key (steamcommunity.com/dev/apikey) — для модуля Тайный Санта"),
     ("github_token", "GitHub Personal Access Token (опционально) — для мониторинга версий. Без него лимит 60 req/hour"),
     ("modrinth_token", "Modrinth Personal Access Token (опционально) — для подписок на приватные/draft модпаки. Создаётся в modrinth.com/settings/pats"),
-    # v3.14.0: ChaosLedger WS reverse-tunnel. Этот же токен оператор копирует
-    # в chaosledger.properties мода (поле wsBotToken). Мод стучится на
-    # /ws/chaosledger и сверяет токен в hello-сообщении.
-    ("cl_ws_token", "ChaosLedger WS-токен (общий секрет для мода; введите произвольную длинную строку)"),
+    # v3.20.0: ChaosLedger отключён — секрет не показываем
+    # ("cl_ws_token", "ChaosLedger WS-токен (общий секрет для мода; введите произвольную длинную строку)"),
     # v3.18.0: секрет для входящего webhook событий пчелы POST /api/bee/event
     # (заголовок X-Bee-Token) — внешние системы пишут события в ленту /honey.
     ("bee_webhook_token", "Пчела: токен webhook /api/bee/event (заголовок X-Bee-Token; произвольная длинная строка)"),
@@ -1129,7 +1127,7 @@ async def tokens_save(
     steam_api_key: str = Form(""),
     github_token: str = Form(""),
     modrinth_token: str = Form(""),
-    cl_ws_token: str = Form(""),
+    # v3.20.0: cl_ws_token убран — ChaosLedger отключён
     bee_webhook_token: str = Form(""),
 ):
     updates = {
@@ -1139,7 +1137,7 @@ async def tokens_save(
         "steam_api_key": steam_api_key.strip(),
         "github_token": github_token.strip(),
         "modrinth_token": modrinth_token.strip(),
-        "cl_ws_token": cl_ws_token.strip(),
+        # v3.20.0: ChaosLedger отключён
         "bee_webhook_token": bee_webhook_token.strip(),
     }
     await _tokens_store(updates)
@@ -1156,7 +1154,7 @@ async def adminpanel_tokens_save(
     steam_api_key: str = Form(""),
     github_token: str = Form(""),
     modrinth_token: str = Form(""),
-    cl_ws_token: str = Form(""),
+    # v3.20.0: cl_ws_token убран — ChaosLedger отключён
     bee_webhook_token: str = Form(""),
 ):
     """v3.18.0: сохранение вкладки «Токены» ИЗ админ-панели — остаёмся на месте
@@ -1168,7 +1166,7 @@ async def adminpanel_tokens_save(
         "steam_api_key": steam_api_key.strip(),
         "github_token": github_token.strip(),
         "modrinth_token": modrinth_token.strip(),
-        "cl_ws_token": cl_ws_token.strip(),
+        # v3.20.0: ChaosLedger отключён
         "bee_webhook_token": bee_webhook_token.strip(),
     }
     await _tokens_store(updates)
@@ -1191,8 +1189,9 @@ KNOWN_CHANNELS = [
     ("tg_winners_chat_id", "Telegram chat_id для победителей колеса (опционально)"),
     ("tg_winners_thread_id", "Telegram thread_id для победителей колеса (опционально)"),
     # v3.14.0: ChaosLedger WS reverse-tunnel settings (не секреты).
-    ("cl_ws_server_id", "ChaosLedger: человекочитаемый id сервера (например dibilki) — для логов и идентификации подключения мода"),
-    ("cl_ws_url", "ChaosLedger: публичный URL бота, на который стучится мод (например wss://your-bot.bothost.tech/ws/chaosledger). Это поле информационное — мод берёт URL из своего chaosledger.properties."),
+    # v3.20.0: ChaosLedger отключён — настройки мода убраны из админки
+    # ("cl_ws_server_id", "ChaosLedger: человекочитаемый id сервера (например dibilki) — для логов и идентификации подключения мода"),
+    # ("cl_ws_url", "ChaosLedger: публичный URL бота, на который стучится мод (например wss://your-bot.bothost.tech/ws/chaosledger). Это поле информационное — мод берёт URL из своего chaosledger.properties."),
 ]
 
 
@@ -1222,8 +1221,7 @@ async def channels_save(
     telegram_thread_id: str = Form(""),
     tg_winners_chat_id: str = Form(""),
     tg_winners_thread_id: str = Form(""),
-    cl_ws_server_id: str = Form(""),
-    cl_ws_url: str = Form(""),
+    # v3.20.0: ChaosLedger отключён — поля убраны
 ):
     updates = {
         "panel_base_url": panel_base_url.strip(),
@@ -1238,8 +1236,7 @@ async def channels_save(
         "telegram_thread_id": telegram_thread_id.strip(),
         "tg_winners_chat_id": tg_winners_chat_id.strip(),
         "tg_winners_thread_id": tg_winners_thread_id.strip(),
-        "cl_ws_server_id": cl_ws_server_id.strip(),
-        "cl_ws_url": cl_ws_url.strip(),
+        # v3.20.0: ChaosLedger отключён
     }
     for key, val in updates.items():
         if val:
@@ -1265,8 +1262,7 @@ async def adminpanel_channels_save(
     telegram_thread_id: str = Form(""),
     tg_winners_chat_id: str = Form(""),
     tg_winners_thread_id: str = Form(""),
-    cl_ws_server_id: str = Form(""),
-    cl_ws_url: str = Form(""),
+    # v3.20.0: ChaosLedger отключён — поля убраны
 ):
     """v3.18.0: сохранение вкладки «Каналы» ИЗ админ-панели — остаёмся на месте
     (багфикс: раньше выкидывало на standalone /channels?saved=1)."""
@@ -1283,8 +1279,7 @@ async def adminpanel_channels_save(
         "telegram_thread_id": telegram_thread_id.strip(),
         "tg_winners_chat_id": tg_winners_chat_id.strip(),
         "tg_winners_thread_id": tg_winners_thread_id.strip(),
-        "cl_ws_server_id": cl_ws_server_id.strip(),
-        "cl_ws_url": cl_ws_url.strip(),
+        # v3.20.0: ChaosLedger отключён
     }
     for key, val in updates.items():
         if val:
@@ -1301,12 +1296,9 @@ KNOWN_FEATURES = [
     ("tg_crosspost_announce", "Кросс-постить анонсы киновечера в Telegram", "0"),
     ("santa_enabled", "Включить модуль «Тайный Санта» (Steam-игры)", "0"),
     ("db_backup_enabled", "Еженедельный бэкап БД в Telegram (для админа)", "1"),
-    # v3.14.0: ChaosLedger reverse-tunnel. Когда включено — бот принимает
-    # входящее WS-подключение от мода на /ws/chaosledger и читает snapshot'ы
-    # из кеша. Команды (cl-pay и т.д.) отправляются через это же соединение.
-    # v3.18.0: тумблер также прячет иконку Ledger из сайдбара и закрывает
-    # страницу /ledger + cl-команды, пока выключен.
-    ("cl_ws_enabled", "Включить модуль ChaosLedger (WS reverse-tunnel к моду на Exaroton)", "0"),
+    # v3.20.0: ChaosLedger ОТКЛЮЧЁН (мёд начисляется в панели — модуль
+    # «Мёд»; Minecraft-мод не используется, роутеры не монтируются).
+    # ("cl_ws_enabled", "Включить модуль ChaosLedger (WS reverse-tunnel к моду на Exaroton)", "0"),
     # v3.18.0: Modrinth — мониторинг модпаков. Выключенный тумблер прячет
     # иконку «Модпаки» из сайдбара, останавливает фоновый монитор и закрывает
     # страницу /modpacks с API.
@@ -1333,14 +1325,14 @@ async def features_save(
     tg_crosspost_announce: bool = Form(False),
     santa_enabled: bool = Form(False),
     db_backup_enabled: bool = Form(False),
-    cl_ws_enabled: bool = Form(False),
+    # v3.20.0: cl_ws_enabled убран — ChaosLedger отключён
     modrinth_enabled: bool = Form(True),
 ):
     await db.set_setting("tg_crosspost_quotes", "1" if tg_crosspost_quotes else "0", is_secret=False)
     await db.set_setting("tg_crosspost_announce", "1" if tg_crosspost_announce else "0", is_secret=False)
     await db.set_setting("santa_enabled", "1" if santa_enabled else "0", is_secret=False)
     await db.set_setting("db_backup_enabled", "1" if db_backup_enabled else "0", is_secret=False)
-    await db.set_setting("cl_ws_enabled", "1" if cl_ws_enabled else "0", is_secret=False)
+    # v3.20.0: ChaosLedger отключён — тумблер не сохраняем
     await db.set_setting("modrinth_enabled", "1" if modrinth_enabled else "0", is_secret=False)
     return RedirectResponse(url="/features?saved=1", status_code=303)
 
@@ -1353,7 +1345,7 @@ async def adminpanel_features_save(
     tg_crosspost_announce: bool = Form(False),
     santa_enabled: bool = Form(False),
     db_backup_enabled: bool = Form(False),
-    cl_ws_enabled: bool = Form(False),
+    # v3.20.0: cl_ws_enabled убран — ChaosLedger отключён
     modrinth_enabled: bool = Form(True),
 ):
     """v3.18.0: сохранение вкладки «Фичи» ПРЯМО ИЗ админ-панели.
@@ -1367,7 +1359,7 @@ async def adminpanel_features_save(
     await db.set_setting("tg_crosspost_announce", "1" if tg_crosspost_announce else "0", is_secret=False)
     await db.set_setting("santa_enabled", "1" if santa_enabled else "0", is_secret=False)
     await db.set_setting("db_backup_enabled", "1" if db_backup_enabled else "0", is_secret=False)
-    await db.set_setting("cl_ws_enabled", "1" if cl_ws_enabled else "0", is_secret=False)
+    # v3.20.0: ChaosLedger отключён — тумблер не сохраняем
     await db.set_setting("modrinth_enabled", "1" if modrinth_enabled else "0", is_secret=False)
     return RedirectResponse(url="/adminpanel?tab=features&saved=1", status_code=303)
 
@@ -3295,11 +3287,16 @@ async def api_delete_steam_profile(_user: dict = Depends(require_user)):
 import santa_routes
 import achievements_routes
 import modrinth_routes
-import cl_routes
-import cl_ws  # v3.14.0: WebSocket reverse-tunnel server (мод → бот)
+# v3.20.0: ChaosLedger ОТКЛЮЧЁН по решению владельца (мёд начисляется в
+# панели — «Мёд»; Minecraft-модуль не используется). Роутеры /ledger,
+# /api/ledger/* и /ws/chaosledger больше не монтируются; cog и пункт
+# сайдбара сняты. Файлы cl_*.py оставлены в репо — если модуль вернут,
+# достаточно вернуть 4 строки монтирования + cog + пункт сайдбара.
+# import cl_routes
+# import cl_ws  # v3.14.0: WebSocket reverse-tunnel server (мод → бот)
 app.include_router(santa_routes.router)
 app.include_router(achievements_routes.router)
 app.include_router(modrinth_routes.router)
-app.include_router(cl_routes.router)
-app.include_router(cl_ws.router)  # /ws/chaosledger
+# app.include_router(cl_routes.router)
+# app.include_router(cl_ws.router)  # /ws/chaosledger
 

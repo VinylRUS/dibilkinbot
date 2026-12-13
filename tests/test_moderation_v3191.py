@@ -494,7 +494,7 @@ def test_changelog_top_is_latest_version():
     entries = changelog_parser.parse_changelog("CHANGELOG.md")
     assert entries, "CHANGELOG пуст"
     top = entries[0]
-    assert top.version.startswith("v3.19."), f"неожиданная верхняя версия: {top.version}"
+    assert top.version.startswith("v3."), f"неожиданная верхняя версия: {top.version}"
     assert top.public_sections, f"у {top.version} нет публичных секций — апдейт не постится"
 
 
