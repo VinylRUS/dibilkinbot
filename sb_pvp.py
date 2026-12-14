@@ -369,6 +369,11 @@ def _public_view(d: dict, uid: int) -> dict:
                if any(s in ship for ship in enemy_board)] if enemy_board else []
     my_sunk_ships = [ship for ship in enemy_board
                      if all(s in my_shots for s in ship)] if enemy_board else []
+    # v3.20.3: раненые клетки кораблей соперника (не входящие в потопленные)
+    # — фронт рисует 🔥; полные силуэты отдаются только потопленных
+    sunk_flat = [s for ship in my_sunk_ships for s in ship] if my_sunk_ships else []
+    my_wounded_cells = [s for s in my_hits
+                        if s not in sunk_flat] if my_hits else []
     my_alive = _ships_alive(my_board, enemy_shots) if my_board else 0
     enemy_alive = _ships_alive(enemy_board, my_shots) if enemy_board else 0
     out = {
@@ -379,6 +384,7 @@ def _public_view(d: dict, uid: int) -> dict:
         "my_board": my_board,
         "my_shots": my_shots,
         "my_hits": my_hits,
+        "my_wounded_cells": my_wounded_cells,  # v3.20.3: раненые клетки (🔥)
         "my_sunk_ships": my_sunk_ships,      # потопленные корабли соперника
         "enemy_shots": enemy_shots,           # куда стрелял соперник по мне
         "my_alive": my_alive,

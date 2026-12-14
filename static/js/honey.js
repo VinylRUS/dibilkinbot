@@ -38,6 +38,9 @@
     }
     el.style.display = '';
     bal.textContent = fmt(balance) + ' 🍯';
+    // v3.20.3: свёрнутый сайдбар — бейдж-остаток на иконке + tooltip
+    el.setAttribute('data-balance', balance > 999 ? '999+' : String(balance));
+    el.setAttribute('data-tooltip', 'Мёд: ' + fmt(balance));
     if (animateDelta) {
       if (delta) {
         delta.hidden = false;

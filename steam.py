@@ -282,6 +282,40 @@ async def get_app_details(appid: int) -> dict | None:
         return None
 
 
+async def get_app_review_ru(appid: int) -> str | None:
+    """v3.20.3: отзыв на РУССКОМ языке из Steam appreviews.
+
+    Endpoint: /appreviews/{appid}?json=1&language=russian&num_per_page=5
+    (публичный, ключа не требует). Берём самый «полезный» (top rated)
+    отзыв с русским текстом; чистим переносы. None — если русских
+    отзывов нет или Steam недоступен.
+    """
+    if not appid:
+        return None
+    url = f"https://store.steampowered.com/appreviews/{int(appid)}"
+    params = {"json": "1", "language": "russian", "num_per_page": "5",
+              "filter": "recent"}
+    try:
+        headers = {"User-Agent": "Mozilla/5.0 (compatible; DeeBeelkinBot/1.0)"}
+        async with httpx.AsyncClient(timeout=10.0, headers=headers) as client:
+            r = await client.get(url, params=params)
+        if r.status_code != 200:
+            log.warning("Steam appreviews HTTP %s for appid %s", r.status_code, appid)
+            return None
+        data = r.json()
+        if not data.get("success"):
+            return None
+        for rev in (data.get("reviews") or []):
+            text = (rev.get("review") or "").strip()
+            # только осмысленный русский отзыв (не пара смайликов)
+            if len(text) >= 80 and re.search(r"[а-яА-ЯёЁ]", text):
+                return " ".join(text.split())
+        return None
+    except Exception as e:
+        log.warning("Steam appreviews failed for appid %s: %s", appid, e)
+        return None
+
+
 # Кэш для is_multiplayer_game (appid → bool), чтобы не дёргать API каждый раз
 _APP_MULTIPLAYER_CACHE: dict[int, tuple[bool, float]] = {}
 _APP_CACHE_TTL = 7 * 24 * 3600  # 7 дней — категории редко меняются

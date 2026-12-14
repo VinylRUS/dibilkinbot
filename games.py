@@ -109,6 +109,34 @@ def censor_game_name(text: str, game_name: str) -> str:
     return censored
 
 
+async def _invalidate_non_ru_reviews() -> int:
+    """v3.20.3: кеш-миграция — отзывы без кириллицы (английские описания)
+    выбрасываем из кеша: game_meta перезакачает их с русским отзывом."""
+    async with _connect() as conn:
+        async with conn.execute(
+            "SELECT appid, meta_json FROM games_catalog") as cur:
+            rows = await cur.fetchall()
+    dropped = 0
+    for appid, meta_json in rows:
+        try:
+            meta = json.loads(meta_json)
+        except Exception:
+            await _catalog_drop(appid)
+            dropped += 1
+            continue
+        review = meta.get("review") or ""
+        if review and not re.search(r"[а-яА-ЯёЁ]", review):
+            await _catalog_drop(appid)
+            dropped += 1
+    return dropped
+
+
+async def _catalog_drop(appid: int) -> None:
+    async with _connect() as conn:
+        await conn.execute("DELETE FROM games_catalog WHERE appid = ?", (int(appid),))
+        await conn.commit()
+
+
 async def ensure_games_tables(guild_id: int) -> None:
     """Ленивое создание games-таблиц (идемпотентно, раз на процесс/гильдию).
 
@@ -121,6 +149,13 @@ async def ensure_games_tables(guild_id: int) -> None:
     gid = int(guild_id)
     if gid in _ready:
         return
+    # v3.20.3: разовая кеш-миграция отзывов (английские описания → русские
+    # отзывы из appreviews) — старые строки кеша выбрасываем, game_meta
+    # перезакачает их при первом обращении
+    try:
+        await _invalidate_non_ru_reviews()
+    except Exception as e:
+        log.warning("review cache migration failed: %s", e)
     import guild as _guild_mod
     async with _connect() as conn:
         for base in ("games_guess_rounds", "games_guess_guesses",
@@ -247,9 +282,13 @@ async def game_meta(appid: int, name_hint: str | None = None) -> dict | None:
                       if g.get("description")]
     meta["tags"] = [c.get("description") for c in (details.get("categories") or [])
                     if c.get("description")][:12]
+    # v3.20.3: отзыв — НА РУССКОМ: Steam appreviews (language=russian),
+    # фоллбек — короткое описание из appdetails (если русских отзывов нет).
     desc = (details.get("short_description") or "").strip()
-    if desc:
-        meta["review"] = desc
+    meta["review"] = desc
+    ru_review = await steam_mod.get_app_review_ru(appid)
+    if ru_review:
+        meta["review"] = ru_review
     # в кеш — только если достаточно данных для игры (хоть год, хоть жанры)
     if meta["year"] or meta["genres"] or meta["developer"]:
         async with _connect() as conn:
@@ -601,6 +640,24 @@ def sb_state_from_row(row: dict) -> dict:
     player_shots = _loads(row.get("player_shots"), [])
     enemy_shots = _loads(row.get("enemy_shots"), [])
     hit_cells = _loads(row.get("hit_cells"), [])
+    # v3.20.3: красота рендера — делим корабли бота по состоянию:
+    # sunk (все клетки обстреляны) → фронт рисует ПОЛНЫЙ силуэт,
+    # wounded (частично) → 🔥 только в попадания, целый — невидим.
+    sunk_ships, wounded_cells = [], []
+    for ship in enemy.get("ships", []):
+        cells = [[c["r"], c["c"]] for c in ship]
+        if all(cell in player_shots for cell in cells):
+            sunk_ships.append(cells)
+        else:
+            wounded_cells += [cell for cell in cells if cell in player_shots]
+    # своё поле: то же деление для подсветки потопленных у себя
+    my_sunk_ships, my_wounded_cells = [], []
+    for ship in player.get("ships", []):
+        cells = [[c["r"], c["c"]] for c in ship]
+        if all(cell in enemy_shots for cell in cells):
+            my_sunk_ships.append(cells)
+        else:
+            my_wounded_cells += [cell for cell in cells if cell in enemy_shots]
     return {
         "game_id": row["id"],
         "status": row["status"],
@@ -616,6 +673,11 @@ def sb_state_from_row(row: dict) -> dict:
         "player_shots": player_shots,
         "enemy_shots": enemy_shots,
         "hit_cells": hit_cells,
+        # v3.20.3: данные для красивого рендера (сильвуэты и огоньки)
+        "sunk_ships": sunk_ships,          # потопленные корабли БОТА (полные клетки)
+        "wounded_cells": wounded_cells,    # раненые клетки кораблей бота (🔥)
+        "my_sunk_ships": my_sunk_ships,    # мои потопленные целиком
+        "my_wounded_cells": my_wounded_cells,  # мои раненые клетки
         "remaining_today": None,  # заполняется роутом
     }
 

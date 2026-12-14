@@ -105,7 +105,8 @@
      (/wheel) JS-хелпер honey.js прячет её: там остаток показывается в
      зоне ставок. Баланс подгружается асинхронно (не блокируем рендер),
      анимация зачисления — flash-эффект в honey.js. #}
-  <a href="/honey" class="sb-honey" id="sb-honey" title="Кошелёк «Мёд»" style="text-decoration:none;">
+  <a href="/honey" class="sb-honey" id="sb-honey" data-balance="…" data-tooltip="Мёд: …"
+     title="Кошелёк «Мёд»" style="text-decoration:none;">
     <span class="sb-honey-icon">🍯</span>
     <span class="sb-honey-balance" id="sb-honey-balance">…</span>
     <span class="sb-honey-delta" id="sb-honey-delta" hidden></span>
@@ -758,23 +759,64 @@ else window.initStarHover();
 </script>
 
 <style>
-  /* v3.20.2: плашка мёда в сайдбаре — на всех страницах со сайдбаром */
+  /* v3.20.2: плашка мёда в сайдбаре — на всех страницах со сайдбаром.
+     v3.20.3: аккуратный свёрнутый вид — как пункт меню .sb-item (иконка
+     по центру 60px-полосы + tooltip справа при hover, как у остальных),
+     полная плашка — только в раскрытом сайдбаре. */
   .sb-honey {
     display: flex; align-items: center; gap: 8px;
-    margin: 10px 14px 4px; padding: 8px 12px;
+    margin: 10px 12px 4px; padding: 8px 12px;
     border-radius: 12px; cursor: pointer;
     background: var(--accent-soft, rgba(255, 183, 3, 0.12));
     border: 1px solid var(--accent, #FFB703);
     color: var(--text); font-size: 0.85rem; font-weight: 700;
-    transition: transform 0.15s ease, box-shadow 0.15s ease;
+    text-decoration: none; white-space: nowrap; overflow: hidden;
+    transition: transform 0.15s ease, box-shadow 0.15s ease,
+                margin 0.35s cubic-bezier(0.4, 0, 0.2, 1), padding 0.35s cubic-bezier(0.4, 0, 0.2, 1);
   }
   .sb-honey:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(255,183,3,0.25); }
+  .sb-honey-icon { flex-shrink: 0; font-size: 1.05rem; line-height: 1; }
   .sb-honey-balance { flex: 1; }
   .sb-honey-delta {
     font-size: 0.78rem; font-weight: 800; padding: 2px 8px; border-radius: 999px;
   }
   .sb-honey-delta.plus { background: rgba(76,175,80,0.2); color: var(--green, #4CAF50); }
   .sb-honey-delta.minus { background: rgba(244,67,54,0.18); color: var(--red, #F44336); }
+
+  /* v3.20.3: СВЁРНУТЫЙ сайдбар — компактная иконка как у пунктов меню */
+  .sidebar:not(.open) .sb-honey {
+    flex-direction: column-reverse; gap: 0;
+    margin: 10px auto 4px; padding: 0;
+    width: 40px; height: 40px; justify-content: center;
+    border-radius: 12px;
+    font-size: 0;            /* текст не вылезает за круг */
+  }
+  .sidebar:not(.open) .sb-honey-icon { font-size: 1.15rem; }
+  .sidebar:not(.open) .sb-honey-balance,
+  .sidebar:not(.open) .sb-honey-delta { display: none; }
+  /* мини-бейдж с остатком на иконке (мёд всегда под рукой) */
+  .sidebar:not(.open) .sb-honey::before {
+    content: attr(data-balance);
+    position: absolute;
+    top: -4px; right: -4px;
+    min-width: 16px; height: 16px; padding: 0 4px;
+    border-radius: 999px;
+    background: var(--accent, #FFB703); color: var(--accent-text, #1a1a1a);
+    font-size: 0.6rem; font-weight: 900; line-height: 16px; text-align: center;
+  }
+  .sidebar:not(.open) .sb-honey { position: relative; }
+  /* tooltip справа — как у .sb-item (v2.3) */
+  .sidebar:not(.open) .sb-honey::after {
+    content: attr(data-tooltip);
+    position: absolute; left: 100%; margin-left: 12px; top: 50%;
+    transform: translateY(-50%);
+    background: var(--glass-bg); backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--glass-border); border-radius: 8px;
+    padding: 6px 10px; font-size: 0.75rem; font-weight: 600; color: var(--text);
+    white-space: nowrap; pointer-events: none;
+    opacity: 0; transition: opacity 0.15s 0.1s; z-index: 250;
+  }
+  .sidebar:not(.open) .sb-honey:hover::after { opacity: 1; }
   /* v3.20.2: анимация зачисления/списания — плашка вспыхивает и подпрыгивает */
   @keyframes sb-honey-flash-up {
     0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(76,175,80,0.6); }
