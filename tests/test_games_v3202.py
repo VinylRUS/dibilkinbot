@@ -391,3 +391,181 @@ def test_ws_games_invalid_guild_rejected(client):
         # сервер закрывает соединение — следующий receive падает с disconnect
         with pytest.raises(WebSocketDisconnect):
             ws.receive_json()
+
+
+# ============================================================
+# v3.20.3: русские отзывы + красивый рендер досок
+# ============================================================
+
+def test_ru_review_fetcher_and_game_meta(client):
+    """Отзыв — НА РУССКОМ: steam.get_app_review_ru вызывается из game_meta;
+    фоллбек на short_description, если русских отзывов нет."""
+    import steam
+    from unittest.mock import patch as _patch
+
+    ru = ("Прошёл игру за выходные и остался в восторге: сюжет держит "
+          "до финала, музыка превосходная, локации разнообразные. "
+          "Однозначно рекомендую к прохождению всем любителям жанра.")
+
+    async def _mock_details(appid):
+        return {"type": "game", "name": "Test Game",
+                "short_description": "English description of the game",
+                "release_date": {"date": "2020-01-01"},
+                "genres": [{"description": "Экшен"}],
+                "developers": ["Valve"]}
+
+    async def _mock_ru_ok(appid):
+        return ru
+
+    async def _mock_ru_none(appid):
+        return None
+
+    import games as games_mod
+    # сбрасываем _ready, чтобы миграция кеша отработала и кеш не мешал
+    games_mod._ready.clear()
+    import aiosqlite
+    from config import settings as cfg
+    from conftest import run_async as _ra
+
+    async def _purge():
+        async with aiosqlite.connect(cfg.database_path) as conn:
+            await conn.execute("DELETE FROM games_catalog")
+            await conn.commit()
+    _ra(_purge())
+
+    with _patch.object(games_mod.steam_mod, "get_app_details", _mock_details), \
+         _patch.object(games_mod.steam_mod, "get_app_review_ru", _mock_ru_ok):
+        meta = _ra(games_mod.game_meta(999001))
+    assert meta and meta["review"] == ru, "русский отзыв побеждает описание"
+
+    with _patch.object(games_mod.steam_mod, "get_app_details", _mock_details), \
+         _patch.object(games_mod.steam_mod, "get_app_review_ru", _mock_ru_none):
+        meta = _ra(games_mod.game_meta(999002))
+    assert meta and meta["review"] == "English description of the game", \
+        "фоллбек: без русских отзывов — short_description"
+
+
+def test_ru_review_cache_migration(client):
+    """Кеш-миграция: строки games_catalog с НЕ-русским отзывом выбрасываются."""
+    import games as games_mod
+    import aiosqlite, json
+    from datetime import datetime
+    from config import settings as cfg
+    from conftest import run_async as _ra
+
+    async def _seed():
+        async with aiosqlite.connect(cfg.database_path) as conn:
+            now = datetime.utcnow().isoformat()
+            await conn.execute(
+                "INSERT OR REPLACE INTO games_catalog (appid, name, meta_json, fetched_at) "
+                "VALUES (?, ?, ?, ?)",
+                (999003, "Old", json.dumps({"appid": 999003, "review": "English text"}), now))
+            await conn.commit()
+    _ra(_seed())
+
+    games_mod._ready.clear()  # миграция гоняется в ensure_games_tables
+    _ra(games_mod.ensure_games_tables(TEST_GUILD_ID))
+
+    async def _check():
+        async with aiosqlite.connect(cfg.database_path) as conn:
+            async with conn.execute(
+                    "SELECT COUNT(*) FROM games_catalog WHERE appid = 999003") as cur:
+                return (await cur.fetchone())[0]
+    assert _ra(_check()) == 0, "английский отзыв удалён из кеша миграцией"
+
+
+def test_sb_bot_state_sunk_wounded(client):
+    """Состояние партии с ботом: sunk_ships (полные силуэты) и
+    wounded_cells (🔥) считаются корректно."""
+    import games as games_mod
+    import aiosqlite, json
+    from datetime import datetime
+    from config import settings as cfg
+    from guild import guild_table
+    from conftest import run_async as _ra
+
+    _ra(games_mod.ensure_games_tables(TEST_GUILD_ID))
+    # сеем партию вручную: у бота один 2-палубник (0,0)-(0,1), один 1-палубник (5,5)
+    t = guild_table(TEST_GUILD_ID, "games_seabattle")
+    enemy_board = {"ships": [
+        [{"r": 0, "c": 0}, {"r": 0, "c": 1}],
+        [{"r": 5, "c": 5}],
+    ]}
+    player_board = {"ships": [[{"r": 9, "c": 9}]]}
+
+    async def _seed():
+        async with aiosqlite.connect(cfg.database_path) as conn:
+            await conn.execute(
+                f"INSERT INTO {t} (user_discord_id, status, player_board, enemy_board, "
+                f"player_shots, enemy_shots, hit_cells, started_at) VALUES "
+                f"(?, 'active', ?, ?, ?, ?, ?, ?)",
+                (UID, json.dumps(player_board), json.dumps(enemy_board),
+                 json.dumps([[0, 0], [2, 2]]), json.dumps([]),
+                 json.dumps([[0, 0]]), datetime.utcnow().isoformat()))
+            await conn.commit()
+            async with conn.execute(f"SELECT last_insert_rowid()") as cur:
+                return (await cur.fetchone())[0]
+    game_id = _ra(_seed())
+
+    st = _ra(games_mod.sb_state(TEST_GUILD_ID, UID, game_id))
+    # (0,0) обстрелян, (0,1) нет → корабль РАНЕН, не потоплен
+    assert st["sunk_ships"] == []
+    assert st["wounded_cells"] == [[0, 0]]
+    # добиваем (0,1): корабль потоплен → полный силуэт в sunk_ships
+    async def _finish():
+        async with aiosqlite.connect(cfg.database_path) as conn:
+            await conn.execute(
+                f"UPDATE {t} SET player_shots = ? WHERE id = ?",
+                (json.dumps([[0, 0], [0, 1], [2, 2]]), game_id))
+            await conn.commit()
+    _ra(_finish())
+    st = _ra(games_mod.sb_state(TEST_GUILD_ID, UID, game_id))
+    assert st["sunk_ships"] == [[[0, 0], [0, 1]]], "полный силуэт потопленного"
+    assert st["wounded_cells"] == [], "клетки потопленного не дублируются в раненых"
+    assert st["enemy_ships_left"] == 1
+
+
+def test_pvp_state_wounded_cells(pvp_room):
+    """PVP-состояние: my_wounded_cells — раненые клетки ВНЕ потопленных
+    кораблей (полные силуэты не раскрывают живые корабли)."""
+    code = pvp_room
+    # хост стреляет в (0,0) — попадание в 4-палубник (0,0)-(0,3), но не топит
+    r = run_async(sb_pvp.sbpvp_fire(GID, UID, code, 0, 0))
+    assert "error" not in r
+    assert r["shot"] == "hit"
+    assert r["my_wounded_cells"] == [[0, 0]]
+    assert r["my_sunk_ships"] == []
+    # гость отвечает мимо: (9,9) пуст в host FLEET? (8,0)-(8,1) есть, (9,9) нет
+    r = run_async(sb_pvp.sbpvp_fire(GID, UID2, code, 9, 9))
+    assert "error" not in r
+    # хост добивает (0,1),(0,2),(0,3) через ход — но очередь! после выстрела
+    # хоста ход у гостя. Добивать будет хост в СВОИ ходы, гость мимо.
+    cells = [(0, 1), (0, 2), (0, 3), (9, 8), (8, 0)]
+    hi, gi = 0, 0
+    guest_misses = [(9, 8), (9, 7), (6, 5), (2, 2)]
+    last = None
+    while hi < len(cells):
+        rr, cc = cells[hi]; hi += 1
+        r = run_async(sb_pvp.sbpvp_fire(GID, UID, code, rr, cc))
+        if "error" in r:
+            break
+        last = r
+        if r.get("my_sunk_ships"):
+            break
+        if gi < len(guest_misses):
+            gr, gc = guest_misses[gi]; gi += 1
+            run_async(sb_pvp.sbpvp_fire(GID, UID2, code, gr, gc))
+    assert last and last.get("my_sunk_ships"), "4-палубник должен быть потоплен"
+    # полный силуэт — все 4 клетки, раненых клеток от него не осталось
+    sunk = last["my_sunk_ships"][0]
+    assert sorted(sunk) == [[0, 0], [0, 1], [0, 2], [0, 3]]
+    assert [0, 0] not in last["my_wounded_cells"], "клетки потопленного ушли из раненых"
+
+
+def test_sidebar_honey_collapsed_css(client):
+    """v3.20.3: свёрнутый сайдбар — компактная иконка мёда с бейджем и
+    tooltip (CSS-правила .sidebar:not(.open) .sb-honey в разметке)."""
+    r = client.get("/games")
+    html = r.text
+    assert "sidebar:not(.open) .sb-honey" in html, "стили свёрнутого вида"
+    assert "data-balance" in html and "data-tooltip" in html, "бейдж + tooltip"

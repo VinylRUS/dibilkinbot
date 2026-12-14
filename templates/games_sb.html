@@ -80,9 +80,17 @@
     .sb-cell.coord { background: transparent; border: none; cursor: default; }
     .sb-cell.water { cursor: pointer; }
     .sb-cell.water:hover { border-color: var(--accent); }
-    .sb-cell.miss { background: var(--content-bg); color: var(--text-muted); cursor: default; }
-    .sb-cell.hit { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); cursor: default; }
-    .sb-cell.sunk { background: rgba(244,67,54,0.15); border-color: var(--red, #F44336); color: var(--red, #F44336); cursor: default; }
+    /* v3.20.3: красивые клетки — кружок воды (промах), огонёк (ранен),
+       полный силуэт (потоплен) */
+    .sb-cell.miss::after {
+      content: ''; width: 10px; height: 10px; border-radius: 50%;
+      background: var(--accent, #FFB703); opacity: 0.45;
+    }
+    .sb-cell.miss { background: rgba(33,150,243,0.08); border-color: var(--border); cursor: default; }
+    .sb-cell.hit::after { content: '🔥'; font-size: 0.95em; line-height: 1; }
+    .sb-cell.hit { background: var(--accent-soft); border-color: var(--accent); cursor: default; }
+    .sb-cell.sunk::after { content: ''; }
+    .sb-cell.sunk { background: rgba(244,67,54,0.16); border-color: var(--red, #F44336); cursor: default; }
     .sb-cell.ship { background: var(--accent-soft); border-color: var(--accent); cursor: default; }
     .sb-status { font-size: 0.9rem; font-weight: 700; color: var(--text); margin: 10px 0; }
     .sb-legend { font-size: 0.78rem; color: var(--text-muted); margin-top: 8px; }
@@ -162,7 +170,7 @@
         </div>
       </div>
       <div class="sb-legend">
-        💥 попадание · ❌ промах · 🔥 потоплен · победа = <b style="color:var(--accent)">+100 мёда</b>
+        🔥 раненый корабль · ⬛ полный силуэт — корабль потоплен · ⭕ промах · победа = <b style="color:var(--accent)">+100 мёда</b>
       </div>
       <div style="margin-top:12px;">
         <button class="g-btn primary" id="sb-start-btn" onclick="startSB()">▶ Новая партия</button>
@@ -317,14 +325,24 @@ function renderSB() {
   document.getElementById('sb-remaining').textContent =
     sbRem != null ? 'Осталось игр сегодня: ' + Math.max(0, sbRem) : '';
   if (!sbState) return;
+  // v3.20.3: слои рисования — промахи (кружки воды) → раненые (🔥) →
+  // потопленные (ПОЛНЫЙ силуэт корабля, включая необстрелянные клетки)
+  // Поле БОТА
   for (const s of (sbState.player_shots || [])) {
     const cell = enemy.querySelector('[data-r="' + s[0] + '"][data-c="' + s[1] + '"]');
     if (cell) { cell.classList.remove('water'); cell.classList.add('miss'); }
   }
-  for (const s of (sbState.hit_cells || [])) {
+  for (const s of (sbState.wounded_cells || sbState.hit_cells || [])) {
     const cell = enemy.querySelector('[data-r="' + s[0] + '"][data-c="' + s[1] + '"]');
     if (cell) { cell.classList.remove('miss'); cell.classList.add('hit'); }
   }
+  for (const ship of (sbState.sunk_ships || [])) {
+    for (const s of ship) {
+      const cell = enemy.querySelector('[data-r="' + s[0] + '"][data-c="' + s[1] + '"]');
+      if (cell) { cell.classList.remove('miss', 'hit'); cell.classList.add('sunk'); }
+    }
+  }
+  // Поле ИГРОКА: выстрелы бота — кружки воды
   for (const s of (sbState.enemy_shots || [])) {
     const cell = player.querySelector('[data-r="' + s[0] + '"][data-c="' + s[1] + '"]');
     if (cell) { cell.classList.remove('water'); cell.classList.add('miss'); }

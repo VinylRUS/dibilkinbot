@@ -40,9 +40,17 @@
     .sb-cell.coord { background: transparent; border: none; }
     .sb-cell.water { cursor: pointer; }
     .sb-cell.water:hover { border-color: var(--accent); }
-    .sb-cell.miss { background: var(--content-bg); color: var(--text-muted); cursor: default; }
-    .sb-cell.hit { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); cursor: default; }
-    .sb-cell.sunk { background: rgba(244,67,54,0.15); border-color: var(--red, #F44336); color: var(--red, #F44336); cursor: default; }
+    /* v3.20.3: красивые клетки — кружок воды (промах), огонёк (ранен),
+       полный силуэт (потоплен) */
+    .sb-cell.miss::after {
+      content: ''; width: 10px; height: 10px; border-radius: 50%;
+      background: var(--accent, #FFB703); opacity: 0.45;
+    }
+    .sb-cell.miss { background: rgba(33,150,243,0.08); border-color: var(--border); cursor: default; }
+    .sb-cell.hit::after { content: '🔥'; font-size: 0.95em; line-height: 1; }
+    .sb-cell.hit { background: var(--accent-soft); border-color: var(--accent); cursor: default; }
+    .sb-cell.sunk::after { content: ''; }
+    .sb-cell.sunk { background: rgba(244,67,54,0.16); border-color: var(--red, #F44336); cursor: default; }
     .sb-cell.ship { background: var(--accent-soft); border-color: var(--accent); }
     .sb-cell.placing { cursor: pointer; }
     .sb-cell.placing:hover { background: var(--accent-soft); border-color: var(--accent); }
@@ -173,7 +181,7 @@
         </div>
       </div>
       <div class="fleet-hint" style="margin-top:10px;">
-        💥 попадание · ❌ промах · 🔥 потоплен · победа = <b style="color:var(--accent)">+150 мёда</b> ·
+        🔥 раненый корабль · ⬛ полный силуэт — потоплен · ⭕ промах · победа = <b style="color:var(--accent)">+150 мёда</b> ·
         ход строго по очереди
       </div>
     </section>
@@ -423,12 +431,13 @@ function render() {
 }
 
 function renderBattle() {
-  // поле соперника: мои выстрелы (hit по my_hits, miss остальные), потопленные — sunk
+  // v3.20.3: слои рисования поля соперника — промахи (кружки воды) →
+  // раненые клетки (🔥) → потопленные (ПОЛНЫЙ силуэт корабля)
   const en = boardHTML('enemy-board', S.status === 'active' && S.my_turn);
   for (const s of (S.my_shots || [])) {
     markCell(en, s[0], s[1], 'miss');
   }
-  for (const s of (S.my_hits || [])) {
+  for (const s of (S.my_wounded_cells || [])) {
     markCell(en, s[0], s[1], 'hit');
   }
   for (const ship of (S.my_sunk_ships || [])) {
@@ -440,7 +449,7 @@ function renderBattle() {
     const c = en.querySelector('[data-r="' + S.last_shot[0] + '"][data-c="' + S.last_shot[1] + '"]');
     if (c) c.classList.add('last');
   }
-  // моё поле: мои корабли + выстрелы соперника
+  // моё поле: мои корабли + выстрелы соперника (кружки воды на промахах)
   const my = boardHTML('my-board', false);
   for (const ship of (S.my_board || [])) {
     const sunk = (S.enemy_shots || []).filter(s =>
