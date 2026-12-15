@@ -42,6 +42,15 @@
        короткие секции подтягиваются вверх, огромных пустых дыр под
        высокими карточками больше нет. Порядок: колонка заполняется
        сверху вниз, потом вторая (для настроек порядок не критичен). */
+    /* v3.20.4: центрирование модалки токена ТОЛЬКО когда hidden снят —
+       инлайн display:flex перебивал атрибут hidden, и модалка висела
+       на странице всегда (баг: затемнение + «Токен создан» без создания) */
+    #api-token-modal:not([hidden]) {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
     .profile-grid {
       column-count: 2;
       column-gap: 16px;
@@ -630,8 +639,8 @@
 
         {# --- модалка «токен создан» (копирование) --- #}
         <div id="api-token-modal" hidden
-             style="position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000;
-                    display:flex; align-items:center; justify-content:center;">
+             style="position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000;"
+             onclick="if (event.target === this) this.hidden = true">
           <div class="card" style="max-width:520px; width:92%; padding:20px;">
             <h3 style="margin:0 0 8px;">🔑 Токен создан</h3>
             <p class="hint" style="font-size:0.82rem; margin:0 0 12px;">
@@ -1206,6 +1215,12 @@
     }
 
     apiTokensLoad();
+
+    // v3.20.4: Esc закрывает модалку токена (если открыта)
+    window.addEventListener('keydown', (e) => {
+      const m = document.getElementById('api-token-modal');
+      if (e.key === 'Escape' && m && !m.hidden) m.hidden = true;
+    });
   </script>
 {% include "_footer.html" %}
 </body>
