@@ -1473,45 +1473,61 @@ html.sb-init .sidebar {
   transition: none !important;
 }
 
-/* v3.20.4: кнопка-тоггл на правом краю сайдбара (пилюля-шеврон).
-   Заменяет «клик по пустому месту» как единственный способ раскрытия. */
-/* specificity: sidebar .sb-toggle (0,2,0) перебивает глобальный button (0,0,1) */
+/* v3.20.4: СТРОКА-тоггл внизу сайдбара (замена edge-пилюле из первого
+   подхода: пилюля на правом крае резалась overflow:hidden и висела
+   тёмным обрубком поверх пунктов). Обычный flex-элемент футера. */
 .sidebar > .sb-toggle {
-  position: absolute;
-  top: 50%;
-  right: 0;
-  transform: translateY(-50%) translateX(50%);
-  width: 22px;
-  height: 44px;
-  padding: 0;
-  margin: 0;
-  border-radius: 999px;
-  border: 1px solid var(--glass-border);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 10px 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  box-shadow: none;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.2s, color 0.2s;
+}
+.sidebar > .sb-toggle:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--glass-border);
+  box-shadow: none;
+}
+.sidebar > .sb-toggle svg { flex-shrink: 0; opacity: 0.7; }
+/* свёрнутый: только шеврон «развернуть» →, по центру, без подписи */
+.sidebar:not(.open) > .sb-toggle {
+  margin: 4px auto 8px;
+  padding: 8px;
+  justify-content: center;
+}
+.sidebar:not(.open) > .sb-toggle svg { transform: rotate(180deg); }
+.sidebar:not(.open) > .sb-toggle .sb-toggle-label { display: none; }
+
+/* v3.20.4: JS-тултип свёрнутого режима (position:fixed в <body>).
+   CSS-вариант ::after с left:100% существовал с v2.3, но обрезался
+   overflow:hidden сайдбара — не был виден никогда. */
+.sb-tip {
+  display: none;
+  position: fixed;
+  z-index: 1100;
+  padding: 6px 12px;
+  border-radius: 8px;
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
   -webkit-backdrop-filter: var(--glass-blur);
-  color: var(--text-muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  z-index: 210;
-  padding: 0;
-  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
-}
-.sidebar > .sb-toggle:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text, #1a1a1a);
-  box-shadow: 0 2px 10px var(--accent-soft);
-}
-/* свёрнутый: шеврон «развернуть» →, развёрнутый: «свернуть» ← */
-.sidebar:not(.open) > .sb-toggle svg {
-  transform: rotate(180deg);
-}
-.sidebar:not(.open) > .sb-toggle {
-  background: var(--card-solid, var(--glass-bg));
-  box-shadow: 4px 2px 12px rgba(0, 0, 0, 0.15);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow), var(--glass-inset);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  pointer-events: none;
 }
 
 .sidebar-header {
@@ -1661,49 +1677,42 @@ html.sb-init .sidebar {
 [data-theme="dark"] .sb-liquid-icon {
   filter: drop-shadow(0 0 1px var(--icon-glow)) drop-shadow(0 0 2px var(--icon-glow));
 }
-[data-theme="light"] .sb-liquid-icon {
+/* v3.20.4: auto + системная СВЕТЛАЯ тема — иконки были БЕЛЫМИ (белые
+   icons8-PNG без фильтра) на кремовом фоне → «пустые» пункты в сайдбаре.
+   Раньше brightness(0) был только у явного light; auto-light не покрывался.
+   Белые PNG красим в чёрный, как в light. */
+[data-theme="light"] .sb-liquid-icon,
+[data-theme="auto"] .sb-liquid-icon {
   filter: brightness(0) drop-shadow(0 0 1px var(--icon-glow)) drop-shadow(0 0 2px var(--icon-glow));
+}
+@media (prefers-color-scheme: dark) {
+  [data-theme="auto"] .sb-liquid-icon {
+    filter: drop-shadow(0 0 1px var(--icon-glow)) drop-shadow(0 0 2px var(--icon-glow));
+  }
 }
 .sb-item:hover .sb-liquid-icon,
 .sb-item.active .sb-liquid-icon {
   filter: drop-shadow(0 0 1px var(--icon-glow-strong)) drop-shadow(0 0 3px var(--icon-glow-strong)) brightness(1.15);
 }
 [data-theme="light"] .sb-item:hover .sb-liquid-icon,
-[data-theme="light"] .sb-item.active .sb-liquid-icon {
+[data-theme="light"] .sb-item.active .sb-liquid-icon,
+[data-theme="auto"] .sb-item:hover .sb-liquid-icon,
+[data-theme="auto"] .sb-item.active .sb-liquid-icon {
   filter: brightness(0) drop-shadow(0 0 1px var(--icon-glow-strong)) drop-shadow(0 0 3px var(--icon-glow-strong));
+}
+@media (prefers-color-scheme: dark) {
+  [data-theme="auto"] .sb-item:hover .sb-liquid-icon,
+  [data-theme="auto"] .sb-item.active .sb-liquid-icon {
+    filter: drop-shadow(0 0 1px var(--icon-glow-strong)) drop-shadow(0 0 3px var(--icon-glow-strong)) brightness(1.15);
+  }
 }
 .sb-item-label { opacity: 0; transition: opacity 0.15s 0.1s; }
 .sidebar.open .sb-item-label { opacity: 1; }
 
-/* v2.3: Tooltip при свёрнутом сайдбаре — справа от иконки */
-.sidebar:not(.open) .sb-item::after {
-  content: attr(title);
-  position: absolute;
-  left: 100%;
-  margin-left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  -webkit-backdrop-filter: var(--glass-blur);
-  border: 1px solid var(--glass-border);
-  border-radius: 8px;
-  padding: 6px 12px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: var(--text);
-  white-space: nowrap;
-  box-shadow: var(--glass-shadow), var(--glass-inset);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.2s var(--smooth);
-  z-index: 1000;
-}
-.sidebar:not(.open) .sb-item:hover::after {
-  opacity: 1;
-}
-/* Убираем нативный title tooltip когда показываем кастомный */
-.sidebar:not(.open) .sb-item { position: relative; }
+/* v2.3 → v3.20.4: CSS-тултип УДАЛЁН — с v2.3 он существовал, но был
+   не виден НИ РАЗУ: ::after с left:100% обрезался overflow:hidden
+   сайдбара + overflow-x:hidden навигации. Тултипы теперь рисует JS
+   (.sb-tip, position:fixed в <body>) — см. sidebar.html. */
 
 .sb-divider { height: 1px; background: var(--border); margin: 8px 12px; }
 .sb-section-label {
@@ -1712,6 +1721,22 @@ html.sb-init .sidebar {
   transition: opacity 0.15s 0.1s; font-weight: 700;
 }
 .sidebar.open .sb-section-label { opacity: 1; }
+
+/* v3.20.4: свёрнутый сайдбар — компактный и без дыр. Раньше скрытые
+   (opacity:0) лейблы секций и дивайдеры оставляли пустые промежутки
+   между иконками, а пункты с padding 12px прижаты были влево при
+   18px-иконке в 60px-полосе. Теперь: лейблы/дивайдеры сворачиваются
+   (display:none), пункты центрируются.
+   ВАЖНО: .sb-item-label тоже display:none — иначе невидимый лейбл
+   занимает ширину во flex-строке и центр «иконка+лейбл» уводит
+   иконку за левый край (иконка выпадала на x=-15). */
+.sidebar:not(.open) .sb-section-label,
+.sidebar:not(.open) .sb-divider { display: none; }
+.sidebar:not(.open) .sb-item {
+  justify-content: center;
+  padding: 9px 0;
+}
+.sidebar:not(.open) .sb-item .sb-item-label { display: none; }
 
 .sidebar-footer {
   padding: 8px 0 12px;

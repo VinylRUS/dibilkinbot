@@ -24,7 +24,7 @@
   'modpacks': 'puzzle',
   'ledger': 'trophy',
   'honey': 'money',
-  'games': 'puzzle',
+  'games': 'controller',
   'profile': 'user',
   'logout': 'exit',
   'menu': 'menu'
@@ -101,15 +101,6 @@
 
 <!-- Боковая панель (слева) -->
 <aside class="sidebar" id="sidebar">
-  <!-- v3.20.4: кнопка-тоггл на правом краю — пилюля-шеврон (Notion/VS Code).
-       Раньше раскрыть можно было только кликом по «пустому месту» — неочевидно. -->
-  <button type="button" class="sb-toggle" onclick="toggleSidebar()" aria-label="Развернуть/свернуть меню"
-          title="Развернуть/свернуть меню">
-    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-         stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M15 18l-6-6 6-6"/>
-    </svg>
-  </button>
   <div class="sidebar-header">
     <div class="sidebar-logo">
       <img src="/static/bee.png" alt="DeeBeelkin">
@@ -252,6 +243,17 @@
       {{ sb_icon('logout') }}
     </a>
   </div>
+
+  {# v3.20.4: строка-тоггл в самом низу сайдбара — замена edge-пилюле.
+     Пилюля на правом крае была ОБРЕЗАНА overflow:hidden сайдбара и висела
+     тёмным обрубком поверх пунктов. Строка — обычный flex-элемент футера,
+     не зависит от overflow: шеврон + подпись в развёрнутом, только
+     шеврон в свёрнутом. #}
+  <button type="button" class="sb-toggle" onclick="toggleSidebar()" aria-label="Свернуть/развернуть меню">
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+         stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+    <span class="sb-toggle-label">Свернуть</span>
+  </button>
   </aside>
 
 <script>
@@ -298,6 +300,60 @@ document.addEventListener('DOMContentLoaded', () => {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     document.documentElement.classList.remove('sb-init');
   }));
+
+  // v3.20.4: JS-тултипы для СВЁРНУТОГО сайдбара. CSS-вариант (::after,
+  // left:100%) существовал с v2.3, но всегда обрезался overflow:hidden
+  // сайдбара + overflow-x:hidden навигации — его никто никогда не видел.
+  // Фиксированный тултип живёт в <body>, overflow его не режет.
+  // Лейблы для текста берём из title (нативный тултип отключаем
+  // через pointer-events + jQuery-подобный трюк: при свёрнутом режиме
+  // title временно снимаем, чтобы не было двойных тултипов).
+  const tip = document.createElement('div');
+  tip.className = 'sb-tip';
+  tip.setAttribute('role', 'tooltip');
+  document.body.appendChild(tip);
+  let tipCur = null;
+  const tipShow = (el) => {
+    if (sidebar.classList.contains('open') || window.innerWidth <= 768) return;
+    // у .sb-honey актуальный текст в data-tooltip (обновляется honey.js)
+    const text = el.dataset.tipText || el.getAttribute('data-tooltip') || el.getAttribute('title') || '';
+    if (!text) return;
+    // title снимаем (нативный тултип двойной), data-tooltip у мёда
+    // не трогаем — honey.js его обновляет, JS-тултип читает напрямую
+    if (el.getAttribute('title')) {
+      el.dataset.tipText = el.getAttribute('title');
+      el.removeAttribute('title');
+    }
+    const r = el.getBoundingClientRect();
+    tip.textContent = text;
+    tip.style.display = 'block';
+    // позиция: справа от сайдбара, по вертикали — центр пункта (клампим от края окна)
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let top = r.top + r.height / 2 - th / 2;
+    top = Math.max(8, Math.min(top, window.innerHeight - th - 8));
+    tip.style.left = (r.right + 12) + 'px';
+    tip.style.top = top + 'px';
+    tipCur = el;
+  };
+  const tipHide = () => {
+    tip.style.display = 'none';
+    // возвращаем title (нативный тултип в развёрнутом режиме не нужен,
+    // но title ещё используется для hover-превью и доступности)
+    if (tipCur) { if (tipCur.dataset.tipText) tipCur.setAttribute('title', tipCur.dataset.tipText); tipCur = null; }
+  };
+  const TIP_SEL = '.sidebar-nav .sb-item, .sb-honey';
+  sidebar.addEventListener('mouseover', (e) => {
+    const el = e.target.closest(TIP_SEL);
+    if (el && el !== tipCur) { tipHide(); tipShow(el); }
+  });
+  sidebar.addEventListener('mouseout', (e) => {
+    const el = e.target.closest(TIP_SEL);
+    if (el && !el.contains(e.relatedTarget)) tipHide();
+  });
+  // при развороте/сворачивании — спрятать висящий тултип
+  new MutationObserver(() => { if (sidebar.classList.contains('open')) tipHide(); })
+    .observe(sidebar, { attributes: true, attributeFilter: ['class'] });
+  window.addEventListener('scroll', tipHide, { passive: true });
 });
 // Закрытие при клике вне sidebar на мобильных
 document.addEventListener('click', (e) => {
@@ -823,40 +879,35 @@ else window.initStarHover();
   .sb-honey-delta.plus { background: rgba(76,175,80,0.2); color: var(--green, #4CAF50); }
   .sb-honey-delta.minus { background: rgba(244,67,54,0.18); color: var(--red, #F44336); }
 
-  /* v3.20.3: СВЁРНУТЫЙ сайдбар — компактная иконка как у пунктов меню */
+  /* v3.20.3: СВЁРНУТЫЙ сайдбар — компактная иконка как у пунктов меню.
+     v3.20.4: бейдж НЕ вылезает за иконку и не обрезается краем сайдбара —
+     вбит в нижне-правый угол круга (право-центр), с кольцом цвета фона;
+     CSS-тултип ::after удалён (обрезался overflow'ом) — тултип рисует
+     JS (.sb-tip), data-tooltip остаётся как источник текста. */
   .sidebar:not(.open) .sb-honey {
     flex-direction: column-reverse; gap: 0;
     margin: 10px auto 4px; padding: 0;
     width: 40px; height: 40px; justify-content: center;
     border-radius: 12px;
     font-size: 0;            /* текст не вылезает за круг */
+    position: relative;
   }
   .sidebar:not(.open) .sb-honey-icon { font-size: 1.15rem; }
   .sidebar:not(.open) .sb-honey-balance,
   .sidebar:not(.open) .sb-honey-delta { display: none; }
-  /* мини-бейдж с остатком на иконке (мёд всегда под рукой) */
+  /* мини-бейдж с остатком — внутри границ иконки, не поверх центра */
   .sidebar:not(.open) .sb-honey::before {
     content: attr(data-balance);
     position: absolute;
-    top: -4px; right: -4px;
-    min-width: 16px; height: 16px; padding: 0 4px;
+    bottom: -2px; right: 50%;
+    transform: translateX(50%) translateX(14px);
+    min-width: 15px; height: 15px; padding: 0 3px;
     border-radius: 999px;
     background: var(--accent, #FFB703); color: var(--accent-text, #1a1a1a);
-    font-size: 0.6rem; font-weight: 900; line-height: 16px; text-align: center;
+    font-size: 0.58rem; font-weight: 900; line-height: 15px; text-align: center;
+    box-shadow: 0 0 0 2px var(--bg, #141414);
+    z-index: 2;
   }
-  .sidebar:not(.open) .sb-honey { position: relative; }
-  /* tooltip справа — как у .sb-item (v2.3) */
-  .sidebar:not(.open) .sb-honey::after {
-    content: attr(data-tooltip);
-    position: absolute; left: 100%; margin-left: 12px; top: 50%;
-    transform: translateY(-50%);
-    background: var(--glass-bg); backdrop-filter: var(--glass-blur);
-    border: 1px solid var(--glass-border); border-radius: 8px;
-    padding: 6px 10px; font-size: 0.75rem; font-weight: 600; color: var(--text);
-    white-space: nowrap; pointer-events: none;
-    opacity: 0; transition: opacity 0.15s 0.1s; z-index: 250;
-  }
-  .sidebar:not(.open) .sb-honey:hover::after { opacity: 1; }
   /* v3.20.2: анимация зачисления/списания — плашка вспыхивает и подпрыгивает */
   @keyframes sb-honey-flash-up {
     0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(76,175,80,0.6); }
