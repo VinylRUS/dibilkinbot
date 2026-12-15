@@ -38,6 +38,24 @@
   // Устанавливаем класс на body
   document.body.classList.add('has-sidebar');
 
+  // v3.20.4: ПЕРСИСТЕНТНОСТЬ состояния сайдбара + развёрнутый по умолчанию.
+  // Раньше сайдбар при каждой загрузке был свёрнут (60px) — по нему
+  // невозможно было навигировать, а раскрывался он только кликом по
+  // «пустому месту», о котором никто не знал. Теперь:
+  // - на десктопе (>768px) первый визит = РАЗВЁРНУТ (260px);
+  // - выбор (свернуть/развернуть) запоминается в localStorage;
+  // - класс .sb-init на <html> ставится ДО первого рендера — им отключаем
+  //   transition, чтобы не было рывка 60→260px при каждой загрузке.
+  // Элемент #sidebar появляется в DOM ниже этого скрипта, поэтому сам
+  // класс .open вешаем в DOMContentLoaded (блок v1.8.2 ниже).
+  (function () {
+    if (window.innerWidth <= 768) return;  // мобильные: off-canvas, по умолчанию скрыт
+    var saved = null;
+    try { saved = localStorage.getItem('sb_open'); } catch (e) {}
+    window._sb_should_open = saved === null ? true : saved === '1';  // null = первый визит → развёрнут
+    document.documentElement.classList.add('sb-init');
+  })();
+
   // v3.11: косметический accent-цвет из куки
   (function () {
     var m = document.cookie.match(/(?:^|;\s*)accent=([a-z]+)/);
@@ -83,6 +101,15 @@
 
 <!-- Боковая панель (слева) -->
 <aside class="sidebar" id="sidebar">
+  <!-- v3.20.4: кнопка-тоггл на правом краю — пилюля-шеврон (Notion/VS Code).
+       Раньше раскрыть можно было только кликом по «пустому месту» — неочевидно. -->
+  <button type="button" class="sb-toggle" onclick="toggleSidebar()" aria-label="Развернуть/свернуть меню"
+          title="Развернуть/свернуть меню">
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+         stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M15 18l-6-6 6-6"/>
+    </svg>
+  </button>
   <div class="sidebar-header">
     <div class="sidebar-logo">
       <img src="/static/bee.png" alt="DeeBeelkin">
@@ -233,6 +260,8 @@ function toggleSidebar() {
   const overlay = document.getElementById('sidebar-overlay');
   sidebar.classList.toggle('open');
   document.body.classList.toggle('sidebar-open');
+  // v3.20.4: запоминаем выбор — сайдбар сохраняет состояние между страницами
+  try { localStorage.setItem('sb_open', sidebar.classList.contains('open') ? '1' : '0'); } catch (e) {}
   if (window.innerWidth <= 768) {
     overlay.classList.toggle('visible', sidebar.classList.contains('open'));
   }
@@ -248,6 +277,12 @@ function closeSidebar() {
 // НЕ раскрывается при hover. Кнопки кликабельны всегда.
 document.addEventListener('DOMContentLoaded', () => {
   const sidebar = document.getElementById('sidebar');
+  // v3.20.4: применяем сохранённое состояние (или развёрнутый по умолчанию
+  // при первом визите) — _sb_should_open вычислен в раннем скрипте выше.
+  if (window.innerWidth > 768 && window._sb_should_open) {
+    sidebar.classList.add('open');
+    document.body.classList.add('sidebar-open');
+  }
   // Клик по пустому месту внутри sidebar (не по кнопкам/ссылкам)
   sidebar.addEventListener('click', (e) => {
     if (e.target.closest('a') || e.target.closest('button') || e.target.closest('.sb-user')) {
@@ -258,6 +293,11 @@ document.addEventListener('DOMContentLoaded', () => {
       toggleSidebar();
     }
   });
+  // v3.20.4: снимаем .sb-init (анимации снова работают) после того,
+  // как браузер отрисовался с установленным состоянием.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    document.documentElement.classList.remove('sb-init');
+  }));
 });
 // Закрытие при клике вне sidebar на мобильных
 document.addEventListener('click', (e) => {
