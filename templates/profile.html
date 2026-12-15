@@ -591,6 +591,63 @@
         <div id="bd-status" class="hint" style="margin-top:10px; min-height:1.2em; font-size:0.8rem;"></div>
       </article>
     </section>
+
+    {# === 08 Внешние API (v3.20.4) === #}
+    <section class="profile-section" id="sec-api">
+      <div class="section-head">
+        <span class="section-num">08</span>
+        <h2><img src="/static/icons/copy.png" alt="" width="16" height="16" class="ui-icon"> Внешние API</h2>
+      </div>
+      <article class="card">
+        <p class="hint section-intro" style="font-size:0.82rem;">
+          Персональные токены для интеграций (виджет рабочего стола, скрипты).
+          Токен показывается <b>один раз</b> при создании — храните его сами.
+          Запросы: <code style="font-size:0.78rem;">Authorization: Bearer dib_...</code>
+        </p>
+
+        {# --- список токенов --- #}
+        <div id="api-tokens-list" style="display:flex; flex-direction:column; gap:8px; margin-bottom:14px;"></div>
+
+        {# --- создание нового --- #}
+        <div style="border-top:1px solid var(--border); padding-top:12px;">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+            <input type="text" id="api-token-name" placeholder="Название (например: Haze виджет)"
+                   maxlength="40" style="flex:1; min-width:180px;">
+            <button type="button" class="btn-primary btn-sm" onclick="apiTokenCreate()">Создать токен</button>
+          </div>
+          <details style="font-size:0.8rem;">
+            <summary style="cursor:pointer; color:var(--text-muted);">Права токена (по умолчанию все)</summary>
+            <div id="api-token-scopes" style="display:flex; flex-direction:column; gap:4px; margin-top:8px;">
+              {% for scope_key, scope_desc in api_scopes.items() %}
+              <label style="display:flex; gap:8px; align-items:center; cursor:pointer;">
+                <input type="checkbox" class="api-scope-cb" value="{{ scope_key }}" checked>
+                <span><b>{{ scope_key }}</b> — {{ scope_desc }}</span>
+              </label>
+              {% endfor %}
+            </div>
+          </details>
+        </div>
+
+        {# --- модалка «токен создан» (копирование) --- #}
+        <div id="api-token-modal" hidden
+             style="position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000;
+                    display:flex; align-items:center; justify-content:center;">
+          <div class="card" style="max-width:520px; width:92%; padding:20px;">
+            <h3 style="margin:0 0 8px;">🔑 Токен создан</h3>
+            <p class="hint" style="font-size:0.82rem; margin:0 0 12px;">
+              Скопируйте токен сейчас — <b>повторно он показан не будет</b>.
+            </p>
+            <div style="display:flex; gap:8px; align-items:center;">
+              <input type="text" id="api-token-value" readonly
+                     style="flex:1; font-family:monospace; font-size:0.8rem;">
+              <button type="button" class="btn-primary btn-sm" onclick="apiTokenCopy()">Копировать</button>
+            </div>
+            <button type="button" class="btn-ghost btn-sm" style="margin-top:14px;"
+                    onclick="document.getElementById('api-token-modal').hidden = true">Готово</button>
+          </div>
+        </div>
+      </article>
+    </section>
     </div>
   </main>
 
@@ -1061,6 +1118,94 @@
     });
 
     loadPinAchievements();
+
+    // ================================================================
+    // v3.20.4: Внешние API — токены для интеграций (Haze-виджет и др.)
+    // ================================================================
+    async function apiTokensLoad() {
+      const list = document.getElementById('api-tokens-list');
+      if (!list) return;
+      try {
+        const r = await fetch('/api/profile/tokens');
+        const data = await r.json();
+        if (!data.ok) { list.innerHTML = '<div class="hint">Ошибка загрузки токенов</div>'; return; }
+        if (!data.tokens.length) {
+          list.innerHTML = '<div class="hint" style="font-size:0.8rem;">Токенов пока нет — создайте первый ниже.</div>';
+          return;
+        }
+        list.innerHTML = '';
+        for (const t of data.tokens) {
+          const row = document.createElement('div');
+          row.style.cssText = 'display:flex; gap:8px; align-items:center; ' +
+            'justify-content:space-between; padding:8px 10px; border:1px solid var(--border); border-radius:10px;';
+          const scopes = (t.scopes || []).map(s => `<code style="font-size:0.72rem;">${s}</code>`).join(' ');
+          const left = document.createElement('div');
+          left.innerHTML = `<div style="font-weight:600;">${escapeHtml(t.name)}</div>` +
+            `<div class="hint" style="font-size:0.72rem;">dib_…${escapeHtml(t.suffix)} · ${scopes}</div>` +
+            (t.last_used_at ? `<div class="hint" style="font-size:0.7rem;">использован: ${escapeHtml(t.last_used_at.slice(0,16).replace('T',' '))}</div>` : '');
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'btn-ghost btn-sm';
+          btn.textContent = 'Отозвать';
+          btn.onclick = () => apiTokenRevoke(t.id, t.name);
+          row.appendChild(left); row.appendChild(btn);
+          list.appendChild(row);
+        }
+      } catch (e) {
+        list.innerHTML = '<div class="hint">Сетевая ошибка</div>';
+      }
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? '').replace(/[&<>"']/g,
+        c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    async function apiTokenCreate() {
+      const nameInput = document.getElementById('api-token-name');
+      const name = nameInput.value.trim() || 'Токен';
+      const scopes = [...document.querySelectorAll('.api-scope-cb:checked')].map(cb => cb.value);
+      try {
+        const fd = new URLSearchParams({ name, scopes: JSON.stringify(scopes) });
+        const r = await fetch('/api/profile/tokens', { method: 'POST', body: fd });
+        const data = await r.json();
+        if (data.ok) {
+          const inp = document.getElementById('api-token-value');
+          inp.value = data.token;
+          document.getElementById('api-token-modal').hidden = false;
+          nameInput.value = '';
+          apiTokensLoad();
+          if (window.showToast) showToast('✓ Токен создан — скопируйте его сейчас', 'success');
+        } else {
+          if (window.showToast) showToast(data.error || 'Ошибка', 'error');
+        }
+      } catch (e) {
+        if (window.showToast) showToast('Сетевая ошибка: ' + e.message, 'error');
+      }
+    }
+
+    async function apiTokenRevoke(id, name) {
+      if (!confirm(`Отозвать токен «${name}»? Интеграции с ним перестанут работать.`)) return;
+      try {
+        const fd = new URLSearchParams({ id });
+        const r = await fetch('/api/profile/tokens/revoke', { method: 'POST', body: fd });
+        const data = await r.json();
+        if (data.ok) { if (window.showToast) showToast('Токен отозван', 'success'); apiTokensLoad(); }
+        else { if (window.showToast) showToast(data.error || 'Ошибка', 'error'); }
+      } catch (e) {
+        if (window.showToast) showToast('Сетевая ошибка: ' + e.message, 'error');
+      }
+    }
+
+    function apiTokenCopy() {
+      const inp = document.getElementById('api-token-value');
+      inp.select();
+      navigator.clipboard.writeText(inp.value)
+        .then(() => { if (window.showToast) showToast('✓ Токен скопирован', 'success'); })
+        .catch(() => { document.execCommand('copy'); });
+    }
+
+    apiTokensLoad();
   </script>
 {% include "_footer.html" %}
 </body>
