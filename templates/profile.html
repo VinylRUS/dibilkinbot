@@ -610,7 +610,7 @@
       <article class="card">
         <p class="hint section-intro" style="font-size:0.82rem;">
           Персональные токены для интеграций (виджет рабочего стола, скрипты).
-          Токен показывается <b>один раз</b> при создании — храните его сами.
+          Токен можно скопировать повторно или перевыпустить в любой момент — храните его сами.
           Запросы: <code style="font-size:0.78rem;">Authorization: Bearer dib_...</code>
         </p>
 
@@ -636,29 +636,35 @@
             </div>
           </details>
         </div>
-
-        {# --- модалка «токен создан» (копирование) --- #}
-        <div id="api-token-modal" hidden
-             style="position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000;"
-             onclick="if (event.target === this) this.hidden = true">
-          <div class="card" style="max-width:520px; width:92%; padding:20px;">
-            <h3 style="margin:0 0 8px;">🔑 Токен создан</h3>
-            <p class="hint" style="font-size:0.82rem; margin:0 0 12px;">
-              Скопируйте токен сейчас — <b>повторно он показан не будет</b>.
-            </p>
-            <div style="display:flex; gap:8px; align-items:center;">
-              <input type="text" id="api-token-value" readonly
-                     style="flex:1; font-family:monospace; font-size:0.8rem;">
-              <button type="button" class="btn-primary btn-sm" onclick="apiTokenCopy()">Копировать</button>
-            </div>
-            <button type="button" class="btn-ghost btn-sm" style="margin-top:14px;"
-                    onclick="document.getElementById('api-token-modal').hidden = true">Готово</button>
-          </div>
-        </div>
       </article>
     </section>
     </div>
   </main>
+
+  {# --- модалка «токен» (показ/копирование) --- #}
+  {# v3.20.5: вынесена из article.card — transform на hover карточки делал её
+     containing block'ом для position:fixed, и модалка «прыгала» в плашку. #}
+  <div id="api-token-modal" hidden
+       style="position:fixed; inset:0; background:rgba(0,0,0,0.5); z-index:1000;"
+       onclick="if (event.target === this) this.hidden = true">
+    <div role="dialog" aria-modal="true" aria-labelledby="api-token-modal-title"
+         style="max-width:520px; width:92%; padding:20px; box-sizing:border-box;
+                background:var(--content-bg, #1b1b1f); color:var(--text, #fff);
+                border:1px solid var(--content-border, #333); border-radius:var(--content-radius, 14px);
+                box-shadow:0 18px 50px rgba(0,0,0,0.45);">
+      <h3 id="api-token-modal-title" style="margin:0 0 8px;">🔑 Токен создан</h3>
+      <p class="hint" style="font-size:0.82rem; margin:0 0 12px;">
+        Скопируйте токен. Показать его снова можно в любой момент — кнопка «Копировать» в списке токенов.
+      </p>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <input type="text" id="api-token-value" readonly
+               style="flex:1; font-family:monospace; font-size:0.8rem;">
+        <button type="button" class="btn-primary btn-sm" onclick="apiTokenCopy()">Копировать</button>
+      </div>
+      <button type="button" class="btn-ghost btn-sm" style="margin-top:14px;"
+              onclick="document.getElementById('api-token-modal').hidden = true">Готово</button>
+    </div>
+  </div>
 
   <script>
     // v3.15.1: покупка рамок (магазин переехал с /honey в настройки профиля)
@@ -1152,12 +1158,21 @@
           left.innerHTML = `<div style="font-weight:600;">${escapeHtml(t.name)}</div>` +
             `<div class="hint" style="font-size:0.72rem;">dib_…${escapeHtml(t.suffix)} · ${scopes}</div>` +
             (t.last_used_at ? `<div class="hint" style="font-size:0.7rem;">использован: ${escapeHtml(t.last_used_at.slice(0,16).replace('T',' '))}</div>` : '');
-          const btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'btn-ghost btn-sm';
-          btn.textContent = 'Отозвать';
-          btn.onclick = () => apiTokenRevoke(t.id, t.name);
-          row.appendChild(left); row.appendChild(btn);
+          const btns = document.createElement('div');
+          btns.style.cssText = 'display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end;';
+          // v3.20.5: токен можно скопировать повторно и перевыпустить
+          const mk = (label, cls, handler) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = cls;
+            b.textContent = label;
+            b.onclick = handler;
+            btns.appendChild(b);
+          };
+          mk('Копировать', 'btn-outline btn-sm', () => apiTokenReveal(t.id, t.name));
+          mk('Перевыпустить', 'btn-outline btn-sm', () => apiTokenReissue(t.id, t.name));
+          mk('Отозвать', 'btn-ghost btn-sm', () => apiTokenRevoke(t.id, t.name));
+          row.appendChild(left); row.appendChild(btns);
           list.appendChild(row);
         }
       } catch (e) {
@@ -1179,9 +1194,7 @@
         const r = await fetch('/api/profile/tokens', { method: 'POST', body: fd });
         const data = await r.json();
         if (data.ok) {
-          const inp = document.getElementById('api-token-value');
-          inp.value = data.token;
-          document.getElementById('api-token-modal').hidden = false;
+          apiTokenShow(data.token, '🔑 Токен создан');
           nameInput.value = '';
           apiTokensLoad();
           if (window.showToast) showToast('✓ Токен создан — скопируйте его сейчас', 'success');
@@ -1191,6 +1204,48 @@
       } catch (e) {
         if (window.showToast) showToast('Сетевая ошибка: ' + e.message, 'error');
       }
+    }
+
+    // v3.20.5: показать и скопировать токен повторно (в БД лежит обратимая копия)
+    async function apiTokenReveal(id, name) {
+      try {
+        const r = await fetch('/api/profile/tokens/reveal', { method: 'POST', body: new URLSearchParams({ id }) });
+        const data = await r.json();
+        if (!data.ok) {
+          if (window.showToast) showToast(data.need_reissue
+            ? 'Этот токен создан до обновления и не хранится — перевыпустите его'
+            : (data.error || 'Ошибка'), 'error');
+          return;
+        }
+        apiTokenShow(data.token, '🔑 Токен «' + name + '»');
+        apiTokenCopy();
+      } catch (e) {
+        if (window.showToast) showToast('Сетевая ошибка: ' + e.message, 'error');
+      }
+    }
+
+    // v3.20.5: перевыпуск — старый токен отзывается, новый получает те же имя и права
+    async function apiTokenReissue(id, name) {
+      if (!confirm('Перевыпустить токен «' + name + '»? Старый токен перестанет работать сразу.')) return;
+      try {
+        const r = await fetch('/api/profile/tokens/reissue', { method: 'POST', body: new URLSearchParams({ id }) });
+        const data = await r.json();
+        if (!data.ok) {
+          if (window.showToast) showToast(data.error || 'Ошибка', 'error');
+          return;
+        }
+        apiTokenShow(data.token, '🔑 Токен перевыпущен');
+        apiTokensLoad();
+        if (window.showToast) showToast('✓ Токен перевыпущен — скопируйте новый', 'success');
+      } catch (e) {
+        if (window.showToast) showToast('Сетевая ошибка: ' + e.message, 'error');
+      }
+    }
+
+    function apiTokenShow(token, title) {
+      document.getElementById('api-token-value').value = token;
+      document.getElementById('api-token-modal-title').textContent = title;
+      document.getElementById('api-token-modal').hidden = false;
     }
 
     async function apiTokenRevoke(id, name) {

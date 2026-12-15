@@ -3188,6 +3188,43 @@ async def api_profile_tokens_revoke(
     return {"ok": True}
 
 
+@app.post("/api/profile/tokens/reveal")
+async def api_profile_tokens_reveal(
+    _user: dict = Depends(require_user),
+    id: int = Form(...),
+):
+    """v3.20.5: показать свой токен повторно (обратимая копия, см. api_tokens)."""
+    discord_id = _user.get("discord_id", 0)
+    if not discord_id:
+        return JSONResponse({"error": "user not identified"}, status_code=400)
+    await api_tokens.ensure_table()
+    token = await api_tokens.reveal_token(discord_id, id)
+    if token is None:
+        return JSONResponse(
+            {"error": "Токен недоступен для показа — перевыпустите его.", "need_reissue": True},
+            status_code=404)
+    return {"ok": True, "token": token, "id": id}
+
+
+@app.post("/api/profile/tokens/reissue")
+async def api_profile_tokens_reissue(
+    _user: dict = Depends(require_user),
+    id: int = Form(...),
+):
+    """v3.20.5: перевыпустить свой токен (старый отзывается, имя/scopes сохраняются)."""
+    discord_id = _user.get("discord_id", 0)
+    if not discord_id:
+        return JSONResponse({"error": "user not identified"}, status_code=400)
+    await api_tokens.ensure_table()
+    new = await api_tokens.reissue_token(discord_id, id)
+    if new is None:
+        return JSONResponse({"error": "Токен не найден"}, status_code=404)
+    _logging.getLogger("web").info(
+        "api_token reissued: user=%s old_id=%s new_id=%s suffix=%s",
+        discord_id, id, new["id"], new["suffix"])
+    return {"ok": True, "token": new["token"], "id": new["id"]}
+
+
 @app.post("/api/profile/show_wishlist")
 async def api_set_show_wishlist(
     _user: dict = Depends(require_user),

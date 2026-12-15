@@ -91,6 +91,12 @@ async def ensure_table() -> None:
         await db.execute(
             "CREATE INDEX IF NOT EXISTS idx_api_tokens_discord "
             "ON api_tokens (discord_id)")
+        # v3.20.5: обратимая (зашифрованная) копия токена — чтобы его можно
+        # было показать/скопировать повторно. token_hash остаётся для auth.
+        try:
+            await db.execute("ALTER TABLE api_tokens ADD COLUMN token_enc TEXT")
+        except aiosqlite.OperationalError:
+            pass  # колонка уже есть
         await db.commit()
 
 
@@ -110,10 +116,10 @@ async def create_token(discord_id: int, name: str, scopes: list[str]) -> dict | 
         import json
         token, token_hash, suffix = generate_token()
         cur = await db.execute(
-            "INSERT INTO api_tokens (token_hash, discord_id, name, suffix, scopes, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO api_tokens (token_hash, discord_id, name, suffix, scopes, created_at, token_enc) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
             (token_hash, int(discord_id), name.strip()[:40] or "Токен",
-             suffix, json.dumps(scopes), _now()))
+             suffix, json.dumps(scopes), _now(), _encrypt(token)))
         await db.commit()
         return {"id": cur.lastrowid, "token": token, "name": name, "suffix": suffix,
                 "scopes": scopes}
@@ -149,6 +155,62 @@ async def revoke_token(discord_id: int, token_id: int) -> bool:
             (_now(), int(token_id), int(discord_id)))
         await db.commit()
         return cur.rowcount > 0
+
+
+async def reveal_token(discord_id: int, token_id: int) -> str | None:
+    """v3.20.5: показать токен повторно (свой, активный). None — нет/отозван/
+    создан до v3.20.5 (обратимой копии нет)."""
+    async with _connect() as db:
+        async with db.execute(
+            "SELECT token_enc FROM api_tokens "
+            "WHERE id = ? AND discord_id = ? AND revoked_at IS NULL",
+            (int(token_id), int(discord_id))) as cur:
+            row = await cur.fetchone()
+    if not row or not row[0]:
+        return None
+    return _decrypt(row[0])
+
+
+async def reissue_token(discord_id: int, token_id: int) -> dict | None:
+    """v3.20.5: перевыпустить токен — отозвать старый и создать новый с теми же
+    именем и scopes. None — токен не найден/не свой/уже отозван."""
+    import json
+    async with _connect() as db:
+        async with db.execute(
+            "SELECT name, scopes FROM api_tokens "
+            "WHERE id = ? AND discord_id = ? AND revoked_at IS NULL",
+            (int(token_id), int(discord_id))) as cur:
+            row = await cur.fetchone()
+        if not row:
+            return None
+        name, scopes_json = row[0], row[1]
+        try:
+            scopes = json.loads(scopes_json)
+        except Exception:
+            scopes = list(DEFAULT_SCOPES)
+        now = _now()
+        await db.execute(
+            "UPDATE api_tokens SET revoked_at = ? WHERE id = ?",
+            (now, int(token_id)))
+        token, token_hash, suffix = generate_token()
+        cur = await db.execute(
+            "INSERT INTO api_tokens (token_hash, discord_id, name, suffix, scopes, "
+            "created_at, token_enc) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (token_hash, int(discord_id), name, suffix, json.dumps(scopes),
+             now, _encrypt(token)))
+        await db.commit()
+        return {"id": cur.lastrowid, "token": token, "name": name,
+                "suffix": suffix, "scopes": scopes, "old_id": int(token_id)}
+
+
+def _encrypt(plain: str) -> str | None:
+    from crypto import encrypt
+    return encrypt(plain)
+
+
+def _decrypt(enc: str) -> str | None:
+    from crypto import decrypt
+    return decrypt(enc)
 
 
 # ---------------------------------------------------------------------------
