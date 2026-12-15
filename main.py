@@ -48,6 +48,15 @@ try:
 except Exception as _e:  # pragma: no cover - защита изоляции модуля
     logging.getLogger("main").warning("games module disabled: %s", _e)
 
+# v3.20.4: публичный API v1 по Bearer-токенам (виджет Haze и будущие
+# интеграции). Изолированный роутер; таблица api_tokens создаётся при
+# старте, отсутствие модуля не роняет бот.
+try:
+    import api_routes_v1  # noqa: E402
+    app.include_router(api_routes_v1.router)
+except Exception as _e:  # pragma: no cover - защита изоляции модуля
+    logging.getLogger("main").warning("api_v1 module disabled: %s", _e)
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
@@ -260,6 +269,13 @@ async def run_tg_long_polling() -> asyncio.Task | None:
 
 async def main() -> None:
     await db.init_db()
+    # v3.20.4: таблица api_tokens для публичного API (идемпотентно)
+    try:
+        import api_tokens
+        await api_tokens.ensure_table()
+        log.info("✓ api_tokens table ready (v3.20.4 public API)")
+    except Exception as e:
+        log.warning("api_tokens init failed: %s", e)
     log.info("=" * 60)
     log.info("DATABASE PATH: %s", settings.database_path)
     log.info("DATABASE exists: %s", settings.database_path.exists())

@@ -122,6 +122,8 @@ def client():
     web.app.include_router(moderation_routes.router)
     import games_routes  # v3.20.0: игры за мёд (в проде — main.py)
     web.app.include_router(games_routes.router)
+    import api_routes_v1  # v3.20.4: публичный API v1 (в проде — main.py)
+    web.app.include_router(api_routes_v1.router)
     from fastapi.testclient import TestClient
 
     with TestClient(web.app) as c:

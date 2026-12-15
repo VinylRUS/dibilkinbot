@@ -26,6 +26,7 @@ from fastapi.templating import Jinja2Templates
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 
 import crypto
+import api_tokens  # v3.20.4: токены внешнего API (секция профиля)
 import db
 import wheel_test_log
 import ws_manager
@@ -2446,6 +2447,8 @@ async def profile_page(request: Request, _user: dict = Depends(require_user)):
         "watchlist": watchlist,
         "accent_shop": accent_shop,
         "frames": frames,
+        # v3.20.4: секция «Внешние API» — реестр scope'ов для чекбоксов
+        "api_scopes": api_tokens.SCOPES,
     })
 
 
@@ -3129,6 +3132,62 @@ async def api_set_tg_settings(
 
 
 # v2.3.2: показать/скрыть Steam-вишлист в публичном профиле
+# === v3.20.4: Внешние API — управление токенами ===
+
+@app.get("/api/profile/tokens")
+async def api_profile_tokens(_user: dict = Depends(require_user)):
+    """Список активных токенов юзера (сами токены не отдаются — только суффиксы)."""
+    discord_id = _user.get("discord_id", 0)
+    if not discord_id:
+        return JSONResponse({"error": "user not identified"}, status_code=400)
+    await api_tokens.ensure_table()
+    tokens = await api_tokens.list_tokens(discord_id)
+    return {"ok": True, "tokens": tokens}
+
+
+@app.post("/api/profile/tokens")
+async def api_profile_tokens_create(
+    _user: dict = Depends(require_user),
+    name: str = Form("Токен"),
+    scopes: str = Form("[]"),
+):
+    """Создать токен. Токен возвращается РОВНО ОДИН РАЗ — хранится хэшем."""
+    import json
+    discord_id = _user.get("discord_id", 0)
+    if not discord_id:
+        return JSONResponse({"error": "user not identified"}, status_code=400)
+    await api_tokens.ensure_table()
+    try:
+        scope_list = json.loads(scopes) if scopes else []
+    except Exception:
+        scope_list = []
+    created = await api_tokens.create_token(discord_id, name, scope_list)
+    if created is None:
+        return JSONResponse(
+            {"error": "Достигнут лимит активных токенов (10). Отзовите неиспользуемые."},
+            status_code=409)
+    _logging.getLogger("web").info(
+        "api_token created: user=%s name=%s suffix=%s", discord_id, created["name"], created["suffix"])
+    return {"ok": True, "token": created["token"], "id": created["id"]}
+
+
+@app.post("/api/profile/tokens/revoke")
+async def api_profile_tokens_revoke(
+    _user: dict = Depends(require_user),
+    id: int = Form(...),
+):
+    """Отозвать свой токен (не чужой — проверка по discord_id)."""
+    discord_id = _user.get("discord_id", 0)
+    if not discord_id:
+        return JSONResponse({"error": "user not identified"}, status_code=400)
+    await api_tokens.ensure_table()
+    revoked = await api_tokens.revoke_token(discord_id, id)
+    if not revoked:
+        return JSONResponse({"error": "Токен не найден"}, status_code=404)
+    _logging.getLogger("web").info("api_token revoked: user=%s id=%s", discord_id, id)
+    return {"ok": True}
+
+
 @app.post("/api/profile/show_wishlist")
 async def api_set_show_wishlist(
     _user: dict = Depends(require_user),
