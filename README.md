@@ -1,131 +1,184 @@
-# DeeBeelkin Bot
+<div align="center">
 
-Discord-бот для уютного сервера: киновечера с колесом, цитатник, кросс-постинг в Telegram, веб-панель управления.
+<img src="static/bee.png" width="110" alt="DeeBeelkin — пчела-маскот" />
 
-## Стек
+# 🐝 DeeBeelkin Bot
 
-- **Python 3.11+**, asyncio
-- `discord.py` 2.x — бот + slash commands
-- `FastAPI` + `uvicorn` — веб-панель (один процесс с ботом)
-- `aiosqlite` — SQLite (персистентный на BotHost в `/app/data/bot.db`)
-- `httpx` — клиент Telegram Bot API
-- `cryptography` (Fernet) — шифрование токенов в БД
-- `kinopoiskapiunofficial.tech` — поиск фильмов, постеры, описания
-- WebSocket — real-time обновления колеса в браузере
+**Discord-бот + веб-панель для уютного сервера:** киновечера с колесом фортуны, цитатник, экономика «Мёд», мини-игры, ачивки и Тайный Санта — всё в одном процессе.
 
-## Архитектура
+[![Version](https://img.shields.io/badge/version-v3.20.4-FFB703?style=flat-square)](CHANGELOG.md)
+[![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](requirements.txt)
+[![Tests](https://img.shields.io/badge/tests-306%20passed%20%2B%201%20xfail-brightgreen?style=flat-square)](tests/)
+[![Framework](https://img.shields.io/badge/discord.py-2.x-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discordpy.readthedocs.io/)
 
-Один процесс: FastAPI слушает `0.0.0.0:$PORT`, discord.py клиент живёт в том же asyncio event loop'е.
-Настройки в SQLite, изменения через веб-панель подхватываются в течение 30 секунд (кеш).
+**[Возможности](#-возможности) · [Веб-панель](#%EF%B8%8F-веб-панель) · [Команды](#-команды-discord) · [API](#-публичный-api-v1) · [Деплой](#-деплой-на-bothost-pro) · [Стек](#-стек) · [Структура](#-структура)**
 
-Multi-tenant: каждый Discord-сервер изолирован по `guild_id` — свои цитаты, победители, бэклог, списки желаемого, каналы, фичи.
+</div>
 
-## Команды Discord
+---
+
+## ✨ Возможности
+
+### 🎬 Киновечера
+- Сбор фильмов по личным спискам желаемого с открытыми ссылками-приглашениями
+- Колесо Pointauc: классический режим и «на выбывание», real-time через WebSocket, постеры из Кинопоиска
+- Запись просмотров с оценкой 1–10 → бэклог, статистика, ачивки за просмотры
+
+### 🍯 Экономика «Мёд»
+- Мёд начисляется за активность: цитаты, бэклог, победы в колесе
+- Банк с процентами, лотерея, ставки, подарки другим участникам
+- Кланы/гильдии, уровни, покупка и смена рамок аватара
+
+### 🎮 Мини-игры
+- **«Угадай игру»** — Wordle по тегам Steam, подсказки из свежих русских отзывов
+- **Морской бой** — против бота или живой PVP по коду комнаты; потопленные корабли рисуются полными силуэтами
+
+### 💬 Цитатник
+- Ручной `/funword` и авто-захват реакцией-эмодзи
+- Кросс-пост в Telegram, импорт из канала, экспорт в TXT
+
+### 🏆 Мета-прогресс
+- Ачивки с конструктором, закрепление в профиле, привязка к Discord-ролям и уведомлениями-колокольчиком
+- Тайный Санта: розыгрыш + подтягивание Steam-wishlist, страница совместного раскрытия
+- Дни рождения, публичные профили с рамками
+
+### 📡 Интеграции
+- Кросс-постинг в Telegram (цитаты, анонсы, победители) с форум-топиками
+- Modrinth-мониторинг модпаков, Village Quest (Minecraft-мод, два транспорта)
+- Публичный API v1 по Bearer-токенам — для внешних виджетов и скриптов
+
+---
+
+## 🖥️ Веб-панель
+
+Один процесс: FastAPI слушает `0.0.0.0:$PORT`, discord.py живёт в том же event loop'е. Multi-tenant — каждый Discord-сервер изолирован по `guild_id`. Настройки хранятся в SQLite и подхватываются без рестарта (кеш ~30 сек).
+
+| Страница | Что там |
+|---|---|
+| `/` | Дашборд: статус бота, пинги Discord/TG, лента, дни рождения |
+| `/movienight` | Киновечера: сбор списков, турниры, управление |
+| `/wheel` | Колесо Pointauc: вращение, режимы, загрузка из списков желаемого |
+| `/winners` `/watched` | Победители с оценками · бэклог с пагинацией и редактированием |
+| `/quotes` | Цитатник: импорт из канала, экспорт в TXT |
+| `/honey` | Экономика: баланс, банк, лотерея, ставки, кланы, рамки, подарки |
+| `/games` | Мини-игры: «Угадай игру» и морской бой (PVP-комнаты) |
+| `/achievements` | Конструктор ачивок, выдача/отзыв, Discord-роли |
+| `/santa` | Тайный Санта: розыгрыш, Steam-wishlist, раскрытие |
+| `/profile` | Профиль: данные, wishlist, закреплённые ачивки, API-токены |
+| `/u/{id}` | Публичный профиль с рамкой аватара |
+
+**Админам** (`/adminpanel`): токены (Fernet-шифрование), каналы, тумблеры фич, юзеры, серверы, модерация, модпаки.
+
+Тёмная/светлая тема — 🌙/☀️ в сайдбаре. Время везде по МСК (UTC+3). PWA: панель ставится как приложение.
+
+---
+
+## 🤖 Команды Discord
 
 ### Киновечера и списки
-- `/addfilm <название>` — добавить фильм в личный список желаемого (ephemeral, виден только вам)
-- `/delfilm <название|#id>` — удалить фильм из списка (ephemeral)
-- `/myfilms` — посмотреть свой список желаемого (ephemeral)
-- `/movienight <дата> <время> [описание]` — анонс киновечера + Discord Scheduled Event + пинг роли
-- `/watched <название> [оценка 1-10]` — пометить просмотренным, пост в TG-бэклог
+| Команда | Действие |
+|---|---|
+| `/addfilm <название>` | Добавить фильм в личный список желаемого (ephemeral) |
+| `/delfilm <название\|#id>` | Удалить фильм из списка (ephemeral) |
+| `/myfilms` | Посмотреть свой список (ephemeral) |
+| `/movienight <дата> <время> [описание]` | Анонс киновечера + Scheduled Event + пинг роли |
+| `/watched <название> [оценка 1-10]` | Пометить просмотренным → пост в TG-бэклог |
 
 ### Цитатник
-- `/funword @автор <текст цитаты>` — красивый embed в выделенный канал #цитатник
-- `/setquoteemoji <эмодзи>` — смена эмодзи для авто-захвата цитат
-- Авто-захват: поставь настроенный эмодзи на любое сообщение — бот сохранит как цитату
+| Команда | Действие |
+|---|---|
+| `/funword @автор <текст>` | Красивый embed в #цитатник |
+| `/setquoteemoji <эмодзи>` | Эмодзи авто-захвата цитат |
+
+Авто-захват: поставь настроенный эмодзи на любое сообщение — бот сохранит его как цитату.
 
 ### Прочее
-- `/linktg` — привязка Telegram-аккаунта (для личных уведомлений)
-- `/changelog` — показать текущую версию и что нового
-
-## Модули сверх ядра
-
-Помимо киновечеров/цитат в проекте есть несколько крупных подсистем:
-
-- **Ачивки** (`achievements_routes.py`): конструктор достижений, выдача/отзыв, закреплённые ачивки в профиле, привязка к Discord-ролям, уведомления через колокольчик в сайдбаре.
-- **Тайный Санта** (`santa_routes.py` + `steam.py`): розыгрыш, подтягивание Steam-wishlist для подарков, страница совместного раскрытия `/santa/{id}/reveal`.
-- **Modrinth-мониторинг** (`modrinth*.py`): polling новых версий подписанных модпаков раз в 30 мин, пост embed в Discord.
-- **Village Quest** (`vq_*.py`): интеграция с Minecraft-модом через REST API, два транспорта (A: панель→мод; B: мод опрашивает панель — для хостов без входящих портов).
-- **Мониторинги**: `github_monitor.py` (отставание от main), `perf_monitor.py` (здоровье endpoint'ов/Discord/БД каждые 5 мин), `log_buffer.py` (кольцевой буфер логов для команды `/logs` в TG).
-
-## Веб-панель
-
-| Страница | Назначение |
+| Команда | Действие |
 |---|---|
-| `/login` | Вход по Discord ID (или логин/пароль для админа) |
-| `/` | Дашборд: статус бота, пинги Discord/TG, лента активности, последние победители и бэклог, топ авторов цитат |
-| `/wheel` | Колесо Pointauc: вращение, режимы (классический / на выбывание), кнопка «Загрузить из списков желаемого» |
-| `/winners` | История победителей с подтверждением/оценками |
-| `/watched` | Бэклог с пагинацией по 20 фильмов, редактированием названия и оценкой 1–10 |
-| `/quotes` | Цитатник: импорт из канала, экспорт в TXT |
-| `/profile` | Личные данные + список желаемого с добавлением/редактированием/удалением |
+| `/linktg` | Привязка Telegram для личных уведомлений |
+| `/changelog` | Текущая версия и что нового |
 
-**Админ-only** (видны только в выпадающем меню «Бот»):
-- `/tokens` — Discord / Telegram / Pointauc токены (зашифрованы Fernet)
-- `/channels` — привязка каналов (#цитатник, чат-анонсов, роль пинга)
-- `/features` — вкл/выкл фич (TG кросс-пост цитат/анонсов/победителей)
-- `/users` — управление юзерами
-- `/guilds` — управление серверами
+---
 
-Тёмная/светлая тема — кнопка 🌙/☀️ в навбаре. Время везде по МСК (UTC+3).
+## 🔌 Публичный API v1
 
-## Деплой на BotHost Pro
+Bearer-токены из профиля (секция «Внешние API»): до 10 на аккаунт, гранулярные scopes, в БД только SHA-256 хэш, rate-limit 60 req/min. Полная документация — [docs/API_HAZE.md](docs/API_HAZE.md).
+
+```
+GET  /api/v1/me                  # владелец токена + гильдия
+GET  /api/v1/honey/balance       # баланс Мёда
+POST /api/v1/movienight/start    # начать сбор фильмов (идемпотентно)
+POST /api/v1/movienight/backlog  # фильм в бэклог
+POST /api/v1/movienight/wishlist # фильм в список желаемого
+POST /api/v1/quotes              # цитата в цитатник
+```
+
+---
+
+## 🚀 Деплой на BotHost Pro
 
 1. Создать бота в дашборде BotHost, выбрать Python, подключить Git-репозиторий.
-2. Включить опцию **«Использовать домен»** → получить `*.bothost.tech` поддомен.
-3. В env-переменных дашборда прописать:
-   - `APP_SECRET` (сгенерированный Fernet-ключ: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`)
-   - `ADMIN_LOGIN`, `ADMIN_PASSWORD`
-   - `ADMIN_DISCORD_ID` — Discord ID главного админа
-   - `DATABASE_PATH=/app/data/bot.db`
-4. BotHost сам подставит `PORT` (FastAPI слушает на нём).
-5. Токены Discord/Telegram/Pointauc вводятся уже через веб-панель после первого запуска.
+2. Включить **«Использовать домен»** → получить `*.bothost.tech` поддомен.
+3. Прописать env-переменные:
+   ```env
+   APP_SECRET=<Fernet-ключ>   # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ADMIN_LOGIN=<логин>
+   ADMIN_PASSWORD=<пароль>
+   ADMIN_DISCORD_ID=<Discord ID главного админа>
+   DATABASE_PATH=/app/data/bot.db
+   ```
+4. `PORT` подставит сам BotHost. Токены Discord/Telegram/Pointauc вводятся через веб-панель после первого запуска.
+5. Деплой: `git push` → BotHost подтягивает. SQLite в `/app/data/` переживает редеплой.
 
-Деплой: git push → BotHost подтягивает. SQLite в `/app/data/` переживает редеплой.
+В [Discord Developer Portal](https://discord.com/developers/applications) включить **Server Members Intent** и **Message Content Intent** (Privileged).
 
-## Структура
+---
+
+## 🧱 Стек
+
+| Слой | Технологии |
+|---|---|
+| Бот | `discord.py` 2.x, slash-команды, реакции, long-polling Telegram |
+| Панель | `FastAPI` + `uvicorn` + Jinja2, WebSocket для real-time колеса |
+| Данные | `aiosqlite` (SQLite, миграции), `cryptography` (Fernet) для токенов |
+| Интеграции | `httpx` (TG Bot API), kinopoiskapiunofficial.tech, Modrinth, Steam |
+
+## 📁 Структура
 
 ```
 dibilkinbot/
 ├── main.py                 # точка входа: uvicorn + discord.py + TG long-polling
 ├── config.py               # настройки из env
 ├── db.py                   # aiosqlite + миграции (multi-tenant)
-├── models.py               # дата-классы для строк
-├── crypto.py               # Fernet-шифрование токенов
-├── kinopoisk.py            # клиент kinopoiskapiunofficial.tech
-├── telegram.py             # TG Bot API (sendMessage, sendPhoto, createForumTopic)
-├── bot.py                  # discord.py Bot + slash commands + on_message/reaction
+├── bot.py                  # discord.py Bot + slash-команды + авто-захват цитат
 ├── web.py                  # FastAPI + Jinja2 (панель + API)
-├── deps.py                 # общие зависимости панели (auth, templates) — без circular import
-├── guild.py                # управление guild-таблицами
-├── ws_manager.py           # WebSocket для real-time колеса
-├── wheel_routes.py, wheel_physics.py, wheel_test_log.py   # колесо Pointauc
-├── achievements_routes.py  # ачивки (конструктор, выдача, профиль)
-├── santa_routes.py, steam.py   # Тайный Санта + Steam wishlist
-├── modrinth.py, modrinth_monitor.py, modrinth_routes.py   # мониторинг модпаков
-├── vq_api.py, vq_client.py, vq_gateway.py, vq_data.py, vq_routes.py   # Village Quest (MC mod)
+├── deps.py                 # зависимости панели (auth, templates)
+├── wheel_routes.py + wheel_physics.py   # колесо Pointauc
 ├── movienight_routes.py    # киновечера (REST + страница)
+├── honey_routes.py         # экономика Мёда (банк, лотерея, ставки, кланы)
+├── games_routes.py         # мини-игры (Угадай игру, морской бой)
+├── achievements_routes.py  # ачивки (конструктор, роли, уведомления)
+├── santa_routes.py + steam.py           # Тайный Санта + Steam wishlist
+├── cosmetics_routes.py     # рамки аватаров
+├── moderation_routes.py    # муты/роли/оверрайты каналов
+├── api_routes_v1.py        # публичный API v1 (Bearer-токены)
+├── api_tokens.py           # токены API: scopes, SHA-256, отзыв
+├── modrinth*.py            # мониторинг модпаков (polling 30 мин)
+├── vq_*.py                 # Village Quest (Minecraft-мод, 2 транспорта)
 ├── github_monitor.py, perf_monitor.py, log_buffer.py   # мониторинги/логи
-├── avatar_cache.py         # локальный кеш Discord-аватаров
+├── telegram.py, kinopoisk.py, crypto.py, avatar_cache.py
 ├── changelog_parser.py     # парсер CHANGELOG.md
-├── timezone_utils.py       # MSK (UTC+3) форматирование
-├── templates/              # HTML-страницы панели (см. README раздел «Веб-панель»)
-├── static/                 # style.css, bee.png, icons/, js/, vendor/
-├── tests/                  # pytest
-├── requirements.txt
-├── Dockerfile              # uv-based для быстрого деплоя
-└── .env.example
+├── timezone_utils.py       # MSK (UTC+3)
+├── templates/              # 35 HTML-страниц панели
+├── static/                 # style.css, иконки, JS, bee.png
+├── docs/API_HAZE.md        # документация публичного API v1
+├── tests/                  # pytest (306 тестов)
+├── requirements.txt · Dockerfile · .env.example
 ```
 
-## Discord Intents (нужны в Developer Portal)
+## 🗺️ TODO
 
-- Server Members Intent: ON
-- Message Content Intent: ON
-- (Privileged, включаются в Bot settings)
-
-## TODO
-
-- ✅ ~~Ачивки за просмотры/оценки/цитаты~~ — реализовано (см. «Модули сверх ядра»)
+- ✅ ~~Ачивки за просмотры/оценки/цитаты~~ — реализовано
 - Годовая/месячная статистика по оценкам
 - «Цитата дня» — случайная цитата в заданное время
 - Напоминания: `/remind <время> <текст>`
