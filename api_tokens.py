@@ -291,4 +291,5 @@ async def authenticate(token: str, required_scope: str) -> dict:
         "is_admin": bool(u[2]),
         "current_guild_id": int(g[0]) if g else 0,
         "token_id": row[0],
+        "scopes": scopes if isinstance(scopes, list) else [],
     }

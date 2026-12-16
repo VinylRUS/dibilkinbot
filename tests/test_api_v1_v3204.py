@@ -254,8 +254,8 @@ def test_v1_me_and_honey_balance(client, full_token):
     r = client.get("/api/v1/me", headers=_auth(full_token))
     assert r.status_code == 200
     data = r.json()
-    assert data["ok"] and data["discord_id"] == TEST_ADMIN_DISCORD_ID
-    assert data["guild_id"] == TEST_GUILD_ID
+    assert data["ok"] and data["discord_id"] == str(TEST_ADMIN_DISCORD_ID)
+    assert data["guild_id"] == str(TEST_GUILD_ID)
 
     r = client.get("/api/v1/honey/balance", headers=_auth(full_token))
     assert r.status_code == 200

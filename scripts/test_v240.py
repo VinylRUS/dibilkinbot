@@ -99,7 +99,7 @@ check("wheel_ease: monotone on 1000 points", all_monotone)
 
 # Continuous derivative at boundaries
 eps = 0.00001
-for b in [0.20, 0.70]:
+for b in [0.08, 0.16]:
     d1 = (wheel_ease(b) - wheel_ease(b - eps)) / eps
     d2 = (wheel_ease(b + eps) - wheel_ease(b)) / eps
     check(f"wheel_ease: continuous at {int(b*100)}%", abs(d1 - d2) < 0.01,
@@ -107,7 +107,7 @@ for b in [0.20, 0.70]:
 
 # JS/Python match — exact formula
 def js_wheel_ease(t):
-    ACCEL_END = 0.20; PLATEAU_END = 0.70
+    ACCEL_END = 0.08; PLATEAU_END = 0.16  # v3.11: было 0.20/0.70; границы те же, что в wheel_physics.wheel_ease и JS wheelEase
     accel_area = ACCEL_END / 2; plateau_area = PLATEAU_END - ACCEL_END; decel_area = (1 - PLATEAU_END) / 2
     v_max = 1 / (accel_area + plateau_area + decel_area)
     if t < ACCEL_END:

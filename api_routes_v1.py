@@ -13,7 +13,12 @@
 
 Расширяемость: новая операция = строка в api_tokens.SCOPES + роут ниже.
 """
-from __future__ import annotations
+# ВНИМАНИЕ: здесь НЕ должно быть `from __future__ import annotations`.
+# FastAPI (проверено на 0.115.6) разрешает аннотации параметров зависимости
+# через __globals__ вызываемого объекта; у экземпляра класса (_ScopeDep) его
+# нет, и отложенная аннотация `Request` роняет include_router с
+# PydanticUndefinedAnnotation — в проде весь /api/v1 молча отключается.
+# Регрессия: tests/test_api_v1_haze_contract_v3206.py
 
 import logging
 
@@ -66,15 +71,15 @@ class _ScopeDep:
 
 @router.get("/api/v1/me")
 async def api_v1_me(user: dict = Depends(_ScopeDep("honey:balance"))):
-    """Диагностика: кто владелец токена (минимальный scope — есть у всех)."""
+    """Диагностика: владелец токена и его scopes. Обязателен scope honey:balance (без него — 403)."""
     if isinstance(user, JSONResponse):
         return user
     return {
         "ok": True,
-        "discord_id": user["discord_id"],
+        "discord_id": str(user["discord_id"]),  # строкой: ID из 19 цифр не помещается в JS-число
         "username": user.get("display_name") or user.get("username"),
-        "guild_id": user["guild_id"],
-        "scopes": "см. список токенов в профиле",
+        "guild_id": str(user["guild_id"]),
+        "scopes": user["scopes"] if isinstance(user.get("scopes"), list) else [],
     }
 
 
@@ -130,7 +135,7 @@ async def api_v1_movienight_start(
         "collection_id": collection.get("id") if isinstance(collection, dict) else None,
         "max_per_user": max_per_user,
         "mode": mode,
-        "started_by": uid,
+        "started_by": str(uid),
     }
 
 
