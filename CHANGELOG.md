@@ -1,5 +1,26 @@
 # DeeBeelkin Bot — Changelog
 
+## v3.20.8 (0000000) — API v1: лента оповещений (виджет Haze и внешние клиенты)
+
+#НОВЫЕ_ФИЧИ#
+- **Лента оповещений в публичном API** — панель и бот теперь ПУШАЮТ события внешним клиентам: `GET /api/v1/notifications` (scope `notifications:read`, поддерживает `?token=` для Haze) и `POST /api/v1/notifications/read` (отметить прочитанными, ids через запятую). Поля: id, kind, title, data (JSON-детали), created_at, read; `unread`-счётчик в ответе. Лента пер-юзерная, держит 100 последних.
+- **События, которые попадают в ленту**:
+  - `movienight_collection_started` — «начало сбора фильмов» (при старте сбора из панели И через `POST /api/v1/movienight/start`): collection_id, max_per_user, mode, started_by;
+  - `panel_update` — «обновления панели»: при старте приложения всем владельцам активных токенов, data: version + commit; дедуп по версии — рестарты не спамят;
+  - `honey_lottery_reminder` — «напоминания о лотерее»: розыгрыш ближе 24 ч И у юзера куплены билеты текущего раунда → «розыгрыш скоро, у вас N билетов»; **в других случаях — тишина** (нет билетов / розыгрыш далёк — уведомление не пишется);
+  - `achievement_granted` — ачивка выдана (в т.ч. авто-ачивки за просмотры/колесо): achievement_id, name;
+  - `honey_gift_received` — «вам подарили мёд»: amount, commission, from;
+  - `wheel_winner` — «определён победитель колеса»: lot, mode.
+- **Кому пишутся broadcast-события** (сбор, обновление панели, колесо): только юзерам с АКТИВНЫми API-токенами — лента это канал внешних клиентов, юзеры без токенов мусор не получают.
+
+#ТЕХНИЧЕСКАЯ_ИНФОРМАЦИЯ#
+- `api_notifications.py` (новый): таблица `api_notifications` (discord_id, kind, title, data, dedupe_key, created_at, read_at), хелперы push/push_many/fetch/mark_read. Дедуп: непрочитанное уведомление с тем же kind+dedupe_key не дублируется (dedupe → no-op, push возвращает None). Подрезка ленты — последние 100 строк юзера.
+- `push_lottery_reminder(guild_id, now)` вызывается из `honey_cog.maintenance_loop` (раз в 5 мин): окно «скоро» = draw_at минус 24 ч, выборка билетников раунда через GROUP BY, дедуп-ключ `lottery_remind:{gid}:{round_id}`. Все пороги/ключи локализованы в модуле.
+- Хуки: `movienight_routes.api_collection_start` + `api_routes_v1.api_v1_movienight_start` (сбор), `main.main` (panel_update при старте, версия из `_get_bot_version`), `db.g_grant_achievement` (ачивка; добавлена предпроверка «уже активна» — повторный grant теперь честный no-op и НЕ спамит уведомлением; реактивация после отзыва уведомляет снова), `honey_routes.api_honey_gift` (подарок), `wheel_routes._delayed_complete_spin` (победитель колеса, только не-тест спины). Каждый хук в try/except — уведомление не роняет основную операцию.
+- `api_tokens.SCOPES` + `notifications:read` (входит в дефолтные scopes новых токенов; старые токены работают как раньше — scope нужен только для новых ручек).
+- `docs/API_HAZE.md`: секция «Лента оповещений» — таблица всех kind/data-контрактов, рекомендованный poll-интервал (60 сек) и порядок mark-read.
+- Тесты: `tests/test_api_notifications_v3208.py` (+11): push/fetch/mark_read, дедуп (в т.ч. прочитанное переписывается), подрезка 100, push_many per-user ключи, лотерея (тишина при далёком розыгрыше / без билетов, уведомление только билетникам, дедуп раунда), panel_update дедуп, ачивка (идемпотентность grant), сбор через API v1, эндпоинты (unread-счётчик, ?token=, 403 без scope, 400 на мусорные ids). Батарея: **333 passed + 1 xfail**.
+
 ## v3.20.7 (0000000) — API v1: токен в ?token= для GET-запросов (виджет Haze)
 
 #НОВЫЕ_ФИЧИ#

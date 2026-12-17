@@ -2781,6 +2781,13 @@ async def g_grant_achievement(
         async with db.execute(f"SELECT 1 FROM {table_a} WHERE id = ?", (achievement_id,)) as cur:
             if not await cur.fetchone():
                 return False
+        # v3.20.8: уже есть АКТИВНАЯ выдача → идемпотентный no-op (важно для
+        # API-уведомлений: повторный grant не должен спамить «ачивка выдана»)
+        async with db.execute(
+            f"SELECT 1 FROM {table_ua} WHERE achievement_id = ? AND user_discord_id = ? "
+            f"AND is_active = 1", (achievement_id, user_discord_id)) as cur:
+            if await cur.fetchone():
+                return True
         # INSERT OR IGNORE (UNIQUE constraint) — если уже есть, не упадёт
         await db.execute(
             f"INSERT OR IGNORE INTO {table_ua} (achievement_id, user_discord_id, granted_at, granted_by, is_active) "
@@ -2796,7 +2803,25 @@ async def g_grant_achievement(
             (datetime.utcnow().isoformat(), granted_by, achievement_id, user_discord_id),
         )
         await db.commit()
-        return True
+    # v3.20.8: API-уведомление «ачивка выдана» (вне коннекта БД; ошибки не
+    # роняют выдачу). Точный заголовок подтягиваем из таблицы ачивек.
+    try:
+        import api_notifications
+        async with _connect() as db:
+            async with db.execute(
+                f"SELECT name FROM {table_a} WHERE id = ?",
+                (achievement_id,)) as cur:
+                row = await cur.fetchone()
+        ach_name = row[0] if row else "Ачивка"
+        await api_notifications.push(
+            int(user_discord_id), api_notifications.KIND_ACHIEVEMENT,
+            f"🏅 Вам выдана ачивка «{ach_name}»",
+            {"achievement_id": achievement_id, "name": ach_name,
+             "granted_by": str(granted_by) if granted_by else None},
+            dedupe_key=f"ach:{guild_id}:{achievement_id}:{user_discord_id}")
+    except Exception:
+        pass
+    return True
 
 
 async def g_revoke_achievement(guild_id: int, achievement_id: int, user_discord_id: int) -> bool:

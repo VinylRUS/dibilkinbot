@@ -193,13 +193,69 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 { "ok": true, "id": 512, "author": "VinylRUS" }
 ```
 
+### 2.7 `GET /api/v1/notifications` — лента оповещений
+
+Scope: **`notifications:read`**. GET — работает и `?token=` (как остальные GET-ручки).
+
+Параметры: `limit` (1–50, по умолчанию 20), `unread_only` (`1`/`true` — только непрочитанные).
+
+```bash
+curl "$PANEL/api/v1/notifications?token=$TOKEN&unread_only=1"
+```
+
+```json
+{
+  "ok": true,
+  "unread": 2, "count": 2,
+  "notifications": [
+    { "id": 41, "kind": "honey_lottery_reminder",
+      "title": "🎟️ Лотерея «Улей»: розыгрыш через менее чем сутки (500 мёда)...",
+      "data": { "round_id": 8, "draw_at": "...", "prize": 500, "my_tickets": 3 },
+      "created_at": "...", "read": false },
+    { "id": 40, "kind": "movienight_collection_started",
+      "title": "🎬 Сбор фильмов начат (5 на участника)",
+      "data": { "collection_id": 12, "max_per_user": 5, "mode": "wheel",
+                "started_by": "100112233445566778" },
+      "created_at": "...", "read": false }
+  ]
+}
+```
+
+#### Виды событий (`kind`) и содержимое `data`
+
+| `kind` | Когда приходит | `data` |
+| --- | --- | --- |
+| `movienight_collection_started` | Начался сбор фильмов на киновечер (панель или API) | `collection_id`, `max_per_user`, `mode`, `started_by` |
+| `panel_update` | Панель обновилась (при старте приложения, раз на версию) | `version`, `commit` |
+| `honey_lottery_reminder` | Розыгрыш лотереи ближе 24 ч И у владельца есть билеты. Без билетов — тишина | `round_id`, `week_key`, `draw_at`, `prize`, `my_tickets` |
+| `achievement_granted` | Владельцу выдана ачивка | `achievement_id`, `name`, `granted_by` |
+| `honey_gift_received` | Владельцу подарили мёд | `amount`, `commission`, `from` |
+| `wheel_winner` | Колесо определило победителя | `lot`, `mode` |
+
+События для всех (сбор, обновление панели, колесо) пишутся только юзерам с активными API-токенами. Лента пер-юзерная, хранит **100 последних** уведомлений — забирайте регулярно.
+
+### 2.8 `POST /api/v1/notifications/read` — отметить прочитанными
+
+Scope: **`notifications:read`**. Только заголовок `Authorization` (POST-ручка).
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" \
+     -d "ids=41,40" "$PANEL/api/v1/notifications/read"
+```
+
+```json
+{ "ok": true, "marked": 2 }
+```
+
+`ids` — id уведомлений через запятую. Отмечает только ваши строки; повторная отправка — `marked: 0` (no-op). Ошибки: `400` + `ids required` на пустом/нечисловом списке.
+
 ---
 
 ## 3. Коды ошибок
 
 | HTTP | `error` | Когда |
 | --- | --- | --- |
-| 400 | `title required` / `author and text required` / `user not identified` | Пустые обязательные поля |
+| 400 | `title required` / `author and text required` / `user not identified` / `ids required` | Пустые обязательные поля |
 | 401 | `unauthorized` | Нет ни заголовка `Authorization: Bearer ...`, ни (для GET) `?token=` |
 | 401 | `invalid_token` | Токен отозван, не существует или аккаунт удалён |
 | 403 | `insufficient_scope` | У токена нет нужного scope |
@@ -222,4 +278,5 @@ curl -X POST -H "Authorization: Bearer $TOKEN" \
 3. **CORS не настроен** — API нельзя звать из браузерной страницы на другом домене. Для десктоп-виджета (нативный/Electron/Tauri с отключёнными CORS-ограничениями) проблем нет; чистый браузерный клиент потребует прокси.
 4. **Токен вечно живой**, пока не отозван в профиле. У `last_used_at` в списке токенов владелец видит активность — если виджет перестал использоваться, попросите владельца отозвать токен.
 5. **Операции — от имени владельца токена**: `movienight/start` реально запускает сбор. Для «просто посмотреть» достаточно scope `honey:balance` — рекомендуемый набор scopes для виджета: только он.
+6. **Лента оповещений — poll, не push** (v3.20.8): опрашивайте `GET /api/v1/notifications?unread_only=1` раз в 60 секунд (кэш баланса можно объединить в тот же цикл — общий лимит 60/мин легко покрывает). Показанные пользователю уведомления сразу отмечайте в `POST /api/v1/notifications/read` — иначе unread-счётчик растёт, а серверный дедуп не знает, что клиент их уже видел. Тревожные (`honey_lottery_reminder`, `movienight_collection_started`) стоит показывать всплывающим уведомлением, `panel_update` — тихой строкой «версия обновилась».
 6. Регенерация токена — только через профиль; старый сразу становится `invalid_token` (401). Продумайте в виджете экран «токен истёк» с ссылкой в профиль.

@@ -276,6 +276,17 @@ async def main() -> None:
         log.info("✓ api_tokens table ready (v3.20.4 public API)")
     except Exception as e:
         log.warning("api_tokens init failed: %s", e)
+    # v3.20.8: таблица оповещений + «панель обновилась» всем владельцам
+    # активных API-токенов (dedupe_key = версия: повторные рестарты не спамят)
+    try:
+        import api_notifications
+        await api_notifications.ensure_table()
+        from deps import _get_bot_version, _get_git_commit_id
+        await api_notifications.push_panel_update(
+            _get_bot_version(), _get_git_commit_id())
+        log.info("✓ api_notifications ready (v3.20.8)")
+    except Exception as e:
+        log.warning("api_notifications init failed: %s", e)
     log.info("=" * 60)
     log.info("DATABASE PATH: %s", settings.database_path)
     log.info("DATABASE exists: %s", settings.database_path.exists())

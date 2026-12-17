@@ -863,6 +863,27 @@ async def _delayed_complete_spin(spin_id: str) -> None:
                             _log.warning("wheel_wins trigger check failed for user %s: %s", added_by, _e)
         # mode == "elimination" — ничего не записываем в winners
 
+        # v3.20.8: API-оповещение «определён победитель колеса» — владельцам
+        # активных API-токенов (виджет Haze). Только реальный победитель
+        # (classic/elimination_final), не тестовые спины.
+        if actual_winner and not is_test:
+            try:
+                import api_notifications
+                import api_tokens
+                await api_notifications.ensure_table()
+                async with api_tokens._connect() as _conn:
+                    async with _conn.execute(
+                        "SELECT DISTINCT discord_id FROM api_tokens "
+                        "WHERE revoked_at IS NULL") as _cur:
+                        _api_uids = [int(r[0]) for r in await _cur.fetchall()]
+                await api_notifications.push_many(
+                    _api_uids, api_notifications.KIND_WHEEL_WINNER,
+                    f"🎡 Победитель колеса: «{actual_winner['name']}»",
+                    {"lot": actual_winner["name"], "mode": mode},
+                    dedupe_key=f"wheel_win:{guild_id}:{actual_winner['id']}")
+            except Exception as _e:
+                _log.warning("api notify wheel_winner failed: %s", _e)
+
         if is_test:
             wheel_test_log.log_event("spin_completed", {
                 "spin_id": spin_id,
