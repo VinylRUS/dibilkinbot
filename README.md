@@ -8,7 +8,7 @@
 
 [![Version](https://img.shields.io/badge/version-v3.20.4-FFB703?style=flat-square)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](requirements.txt)
-[![Tests](https://img.shields.io/badge/tests-306%20passed%20%2B%201%20xfail-brightgreen?style=flat-square)](tests/)
+[![Tests](https://img.shields.io/badge/tests-333%20passed%20%2B%201%20xfail-brightgreen?style=flat-square)](tests/)
 [![Framework](https://img.shields.io/badge/discord.py-2.x-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discordpy.readthedocs.io/)
 
 **[Возможности](#-возможности) · [Веб-панель](#%EF%B8%8F-веб-панель) · [Команды](#-команды-discord) · [API](#-публичный-api-v1) · [Деплой](#-деплой-на-bothost-pro) · [Стек](#-стек) · [Структура](#-структура)**
@@ -107,11 +107,15 @@ Bearer-токены из профиля (секция «Внешние API»): �
 ```
 GET  /api/v1/me                  # владелец токена + гильдия
 GET  /api/v1/honey/balance       # баланс Мёда
+GET  /api/v1/notifications       # лента оповещений (сбор фильмов, обновления панели, лотерея, ачивки)
+POST /api/v1/notifications/read  # отметить прочитанными
 POST /api/v1/movienight/start    # начать сбор фильмов (идемпотентно)
 POST /api/v1/movienight/backlog  # фильм в бэклог
 POST /api/v1/movienight/wishlist # фильм в список желаемого
 POST /api/v1/quotes              # цитата в цитатник
 ```
+
+GET-ручки также принимают токен в `?token=` (канал десктоп-виджета Haze). Панель и бот сами пишут события в ленту: старт сбора фильмов, обновление версии панели, напоминание о близком розыгрыше лотереи (только юзерам с купленными билетами), выдача ачивок, подарки мёда, победитель колеса.
 
 ---
 
@@ -163,6 +167,7 @@ dibilkinbot/
 ├── moderation_routes.py    # муты/роли/оверрайты каналов
 ├── api_routes_v1.py        # публичный API v1 (Bearer-токены)
 ├── api_tokens.py           # токены API: scopes, SHA-256, отзыв
+├── api_notifications.py    # лента оповещений API (сбор, панель, лотерея, ачивки)
 ├── modrinth*.py            # мониторинг модпаков (polling 30 мин)
 ├── vq_*.py                 # Village Quest (Minecraft-мод, 2 транспорта)
 ├── github_monitor.py, perf_monitor.py, log_buffer.py   # мониторинги/логи
@@ -172,7 +177,7 @@ dibilkinbot/
 ├── templates/              # 35 HTML-страниц панели
 ├── static/                 # style.css, иконки, JS, bee.png
 ├── docs/API_HAZE.md        # документация публичного API v1
-├── tests/                  # pytest (306 тестов)
+├── tests/                  # pytest (333 теста)
 ├── requirements.txt · Dockerfile · .env.example
 ```
 

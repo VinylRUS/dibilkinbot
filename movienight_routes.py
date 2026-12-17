@@ -18,6 +18,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 import crypto
 import db
+import logging
+
 import ws_manager
 from config import settings
 
@@ -175,6 +177,25 @@ async def api_collection_start(
         username=_user.get("username"),
         display_name=_user.get("username"),
     )
+
+    # v3.20.8: API-оповещение «начался сбор фильмов» — всем участникам
+    # гильдии с активными API-токенами (виджет Haze и др.)
+    try:
+        import api_notifications
+        await api_notifications.ensure_table()
+        import api_tokens
+        async with api_tokens._connect() as _conn:
+            async with _conn.execute(
+                "SELECT DISTINCT discord_id FROM api_tokens WHERE revoked_at IS NULL") as _cur:
+                _api_uids = [int(r[0]) for r in await _cur.fetchall()]
+        await api_notifications.push_many(
+            _api_uids, api_notifications.KIND_MOVIE_COLLECTION,
+            f"🎬 Сбор фильмов начат ({max_per_user} на участника)",
+            {"collection_id": collection["id"], "max_per_user": max_per_user,
+             "mode": mode, "started_by": str(user_discord_id)},
+            dedupe_key=f"collection_start:{guild_id}:{collection['id']}")
+    except Exception as e:
+        logging.getLogger("web").warning("api notify collection_started failed: %s", e)
 
     # WebSocket событие
     await ws_manager.broadcast_collection_started(guild_id, collection)

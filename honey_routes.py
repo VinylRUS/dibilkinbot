@@ -130,6 +130,18 @@ async def api_honey_gift(_user: dict = Depends(require_user),
                                 target_name=_to_name)
     except Exception:
         pass
+    # v3.20.8: API-уведомление получателю «вам подарили мёд»
+    try:
+        import api_notifications
+        await api_notifications.ensure_table()
+        await api_notifications.push(
+            int(to_discord_id), api_notifications.KIND_HONEY_GIFT,
+            f"🍯 Вам подарили {result['delivered']} мёда!",
+            {"amount": result["delivered"], "commission": result["commission"],
+             "from": str(uid)},
+            dedupe_key=None)  # каждый подарок — отдельное событие
+    except Exception:
+        pass
     return JSONResponse({"ok": True, "delivered": result["delivered"],
                          "commission": result["commission"],
                          "balance": result["balance"]})

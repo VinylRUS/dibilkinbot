@@ -9,6 +9,8 @@ POST-ручки — по-прежнему только через заголов
 Эндпоинты:
 - GET  /api/v1/me                 — кто я (диагностика токена)
 - GET  /api/v1/honey/balance      — баланс Мёда (scope honey:balance)
+- GET  /api/v1/notifications      — лента оповещений (notifications:read)
+- POST /api/v1/notifications/read — отметить прочитанными (notifications:read)
 - POST /api/v1/movienight/start   — начать сбор фильмов (movienight:manage)
 - POST /api/v1/movienight/backlog — фильм в бэклог (movienight:backlog)
 - POST /api/v1/movienight/wishlist — фильм в список желаемого (movienight:wishlist)
@@ -121,6 +123,69 @@ async def api_v1_honey_balance(user: dict = Depends(_ScopeDep("honey:balance")))
     return out
 
 
+@router.get("/api/v1/notifications")
+async def api_v1_notifications(
+    user: dict = Depends(_ScopeDep("notifications:read")),
+    limit: int = 20,
+    unread_only: bool = False,
+):
+    """Лента оповещений владельца токена: события панели и бота
+    (старт сбора фильмов, обновления панели, лотерея с билетами юзера,
+    ачивки, подарки мёда, победители колеса).
+
+    limit 1–50 (по умолчанию 20), unread_only=1 — только непрочитанные.
+    Полный контракт событий (kind/data) — docs/API_HAZE.md.
+    """
+    if isinstance(user, JSONResponse):
+        return user
+    uid = user.get("discord_id", 0)
+    if not uid:
+        return JSONResponse({"error": "user not identified"}, status_code=400)
+    import api_notifications
+    try:
+        await api_notifications.ensure_table()
+        items = await api_notifications.fetch(
+            uid, limit, str(unread_only).lower() in ("1", "true", "yes"))
+    except Exception as e:
+        log.warning("notifications fetch failed: %s", e)
+        return JSONResponse({"error": "internal"}, status_code=500)
+    unread = sum(1 for i in items if not i["read"])
+    return {"ok": True, "notifications": items,
+            "unread": unread, "count": len(items)}
+
+
+@router.post("/api/v1/notifications/read")
+async def api_v1_notifications_read(
+    user: dict = Depends(_ScopeDep("notifications:read")),
+    ids: str = Form(""),
+):
+    """Отметить оповещения прочитанными: ids — id через запятую ("12,15,20").
+
+    Прочитанное не возвращается в unread_only-выборках, но ещё доступно
+    в общей ленте (клиент сам решает, что показывать).
+    """
+    if isinstance(user, JSONResponse):
+        return user
+    uid = user.get("discord_id", 0)
+    if not uid:
+        return JSONResponse({"error": "user not identified"}, status_code=400)
+    try:
+        id_list = [int(x) for x in ids.split(",") if x.strip().isdigit()]
+    except ValueError:
+        id_list = []
+    if not id_list:
+        return JSONResponse({"error": "ids required (comma-separated numbers)"},
+                            status_code=400)
+    import api_notifications
+    try:
+        await api_notifications.ensure_table()
+        marked = await api_notifications.mark_read(uid, id_list)
+    except Exception as e:
+        log.warning("notifications mark_read failed: %s", e)
+        return JSONResponse({"error": "internal"}, status_code=500)
+    return {"ok": True, "marked": marked}
+
+
 @router.post("/api/v1/movienight/start")
 async def api_v1_movienight_start(
     user: dict = Depends(_ScopeDep("movienight:manage")),
@@ -142,6 +207,23 @@ async def api_v1_movienight_start(
         mode = "wheel"
     # g_start_collection идемпотентен: активный сбор уже есть — вернёт его
     collection = await db.g_start_collection(gid, uid, max_per_user, mode)
+    # v3.20.8: API-оповещение «начался сбор фильмов» — как при старте из панели
+    try:
+        import api_notifications
+        await api_notifications.ensure_table()
+        import api_tokens
+        async with api_tokens._connect() as _conn:
+            async with _conn.execute(
+                "SELECT DISTINCT discord_id FROM api_tokens WHERE revoked_at IS NULL") as _cur:
+                _api_uids = [int(r[0]) for r in await _cur.fetchall()]
+        await api_notifications.push_many(
+            _api_uids, api_notifications.KIND_MOVIE_COLLECTION,
+            f"🎬 Сбор фильмов начат ({max_per_user} на участника)",
+            {"collection_id": collection.get("id") if isinstance(collection, dict) else None,
+             "max_per_user": max_per_user, "mode": mode, "started_by": str(uid)},
+            dedupe_key=f"collection_start:{gid}:{collection.get('id') if isinstance(collection, dict) else 0}")
+    except Exception as e:
+        log.warning("api notify collection_started failed: %s", e)
     try:
         await db.g_log_activity(gid, "collection_started", uid,
                                actor_name=user.get("username") or user.get("display_name"))

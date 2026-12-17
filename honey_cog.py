@@ -395,6 +395,13 @@ class HoneyCog(commands.Cog):
                     await self._maybe_settle_bets(guild_id)
                     await self._maybe_steam_bonuses(guild_id)
                     await self._maybe_draw_lottery(guild_id, now)
+                    # v3.20.8: напоминание о близком розыгрыше — только юзерам
+                    # с билетами (в других случаях — тишина), дедуп по раунду
+                    try:
+                        import api_notifications
+                        await api_notifications.push_lottery_reminder(guild_id, now)
+                    except Exception as e:
+                        log.warning("lottery reminder guild %s failed: %s", guild_id, e)
                     await self._maybe_pay_dividends(guild_id, now)
                     await self._watchlist_cleanup(guild_id)
                 except Exception as e:
