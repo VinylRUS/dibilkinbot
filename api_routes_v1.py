@@ -2,6 +2,9 @@
 
 Контракт: Authorization: Bearer dib_xxx_xxx, JSON-ответы, все операции
 действуют ОТ ИМЕНИ владельца токена (те же права, что у аккаунта панели).
+v3.20.7: GET-ручки дополнительно принимают токен в ?token= — канал десктоп-
+виджета Haze (его плагинный fetch умеет только GET без заголовков).
+POST-ручки — по-прежнему только через заголовок.
 
 Эндпоинты:
 - GET  /api/v1/me                 — кто я (диагностика токена)
@@ -39,14 +42,28 @@ MAX_QUOTE_AUTHOR_LEN = 100
 
 
 async def require_api_token(request: Request, required_scope: str) -> dict:
-    """Dependency-фабрика: Bearer-токен + проверка scope."""
+    """Dependency-фабрика: Bearer-токен + проверка scope.
+
+    v3.20.7: GET-запросы дополнительно принимают токен в ?token= —
+    единственный канал для десктоп-виджета Haze: его плагинный fetch —
+    GET без заголовков (см. docs/API_HAZE.md, «Практические заметки»).
+    POST-ручки — по-прежнему только через заголовок: токен в query
+    попадает в логи доступа, поэтому канал открыт лишь для read-only
+    эндпоинтов (/me, /honey/balance).
+    """
     import api_tokens
     auth = request.headers.get("Authorization", "")
-    if not auth.startswith("Bearer "):
+    if auth.startswith("Bearer "):
+        token = auth[7:].strip()
+    elif request.method == "GET":
+        token = request.query_params.get("token", "").strip()
+    else:
+        token = ""
+    if not token:
         return JSONResponse({"error": "unauthorized",
-                              "hint": "Authorization: Bearer dib_..."},
+                              "hint": "Authorization: Bearer dib_... (GET — ещё и ?token=dib_...)"},
                              status_code=401)
-    payload = await api_tokens.authenticate(auth[7:].strip(), required_scope)
+    payload = await api_tokens.authenticate(token, required_scope)
     if "error" in payload:
         return JSONResponse({"error": payload["error"]}, status_code=payload["status"])
     # guild_id берём как у сессии — текущая гильдия юзера (в токене не хранится,
