@@ -559,6 +559,28 @@ async def guess_active_round(guild_id: int, user_discord_id: int) -> dict | None
 # «Морской бой» — доска 10×10, победа +100 мёда
 # ============================================================
 
+# v3.20.9: клетки в выстрелах хранятся списками [r,c] (контракт БД/фронта),
+# но все проверки идут через хеш-наборы "r:c" — O(1) вместо O(n) на каждый
+# `in shots` (раньше каждый выстрел перебирал список выстрелов целиком).
+
+
+def _cell_set(cells: list[list[int]] | list[dict]) -> set[str]:
+    """[r,c]-списки (или {r,c}-словари) → хеш-набор "r:c" для быстрых проверок."""
+    out = set()
+    for cell in cells:
+        if isinstance(cell, dict):
+            out.add(f"{cell['r']}:{cell['c']}")
+        else:
+            out.add(f"{cell[0]}:{cell[1]}")
+    return out
+
+
+def _ship_cells(ship: list[dict] | list[list[int]]) -> list[list[int]]:
+    """Нормализовать клетки корабля к [[r,c], ...] (БД хранит оба формата)."""
+    return [[c["r"], c["c"]] if isinstance(c, dict) else [int(c[0]), int(c[1])]
+            for c in ship]
+
+
 def _random_fleet() -> dict:
     """Расставить корабли SEABATTLE_SHIPS случайно (без пересечений).
 
@@ -577,23 +599,15 @@ def _random_fleet() -> dict:
             for i in range(size):
                 rr = r + (0 if horizontal else i)
                 cc = c + (i if horizontal else 0)
-                # охранная зона
-                conflict = False
-                for dr in (-1, 0, 1):
-                    for dc in (-1, 0, 1):
-                        if (rr + dr, cc + dc) in occupied:
-                            conflict = True
-                            break
-                    if conflict:
-                        break
-                if conflict:
+                # охранная зона: 3×3 вокруг клетки не должна пересекать корабли
+                if any((rr + dr, cc + dc) in occupied
+                       for dr in (-1, 0, 1) for dc in (-1, 0, 1)):
                     cells = []
                     break
                 cells.append({"r": rr, "c": cc})
             if len(cells) == size:
                 ships.append(cells)
-                for cell in cells:
-                    occupied.add((cell["r"], cell["c"]))
+                occupied.update((cell["r"], cell["c"]) for cell in cells)
                 placed = True
                 break
         if not placed:
@@ -602,30 +616,32 @@ def _random_fleet() -> dict:
 
 
 def _fire(board_ships: list[list[dict]], shots: list[list[int]], r: int, c: int) -> dict:
-    """Выстрел по полю: miss | hit | sunk. Правила: ход continues on hit —
-    для простоты сцены («делаем как есть») играем без цепочки ходов:
-    игрок стреляет, бот отвечает случайно; игра заканчивается при
-    потоплении всех кораблей одной из сторон.
+    """Выстрел по полю: miss | hit | sunk.
+
+    Ходы: игрок стреляет, бот отвечает случайно; игра заканчивается при
+    потоплении всех кораблей одной из сторон. «Продолжение хода при
+    попадании» намеренно нет — упрощение сцены (см. sb_pvp для PVP).
     """
+    shot_key = f"{r}:{c}"
     for ship in board_ships:
-        for cell in ship:
-            if cell["r"] == r and cell["c"] == c:
-                # потоплен ли весь корабль
-                all_shot = all(
-                    [s, k] in shots or (s == r and k == c)
-                    for s2 in ship for s, k in [(s2["r"], s2["c"])]
-                )
-                return {"result": "sunk" if all_shot else "hit"}
+        if not any(f"{cell['r']}:{cell['c']}" == shot_key for cell in ship):
+            continue
+        # потоплен ли весь корабль: текущий выстрел уже в списке shots
+        all_shot = all(
+            f"{cell['r']}:{cell['c']}" in _cell_set(shots) or
+            (cell["r"] == r and cell["c"] == c)
+            for cell in ship)
+        return {"result": "sunk" if all_shot else "hit"}
     return {"result": "miss"}
 
 
 def sb_state_from_row(row: dict) -> dict:
     """Развернуть состояние игры из БД (JSON) для фронтенда.
 
-    v3.20.0: принимает ТОЛЬКО сырые строки БД (все JSON-поля — str);
-    поле player_board скрывается при активной партии (корабли бота
-    и игрока — секрет до конца игры; своё поле фронт и так рисует
-    по выстрелам бота, а раскладку игрока показывает после финала).
+    v3.20.0: принимает ТОЛЬКО сырые строки БД (все JSON-поля — str).
+    Своя раскладка видна всегда (бот стреляет случайно — она не секрет);
+    корабли БОТА не отдаются до конца игры: фронт получает только
+    раненые клетки и ПОЛНЫЕ силуэты потопленных (v3.20.3, v3.20.9).
     """
     def _loads(v, default):
         if isinstance(v, str):
@@ -640,42 +656,49 @@ def sb_state_from_row(row: dict) -> dict:
     player_shots = _loads(row.get("player_shots"), [])
     enemy_shots = _loads(row.get("enemy_shots"), [])
     hit_cells = _loads(row.get("hit_cells"), [])
-    # v3.20.3: красота рендера — делим корабли бота по состоянию:
-    # sunk (все клетки обстреляны) → фронт рисует ПОЛНЫЙ силуэт,
-    # wounded (частично) → 🔥 только в попадания, целый — невидим.
-    sunk_ships, wounded_cells = [], []
+    return _sb_view(player, enemy, player_shots, enemy_shots, hit_cells, row)
+
+
+def _sb_view(player: dict, enemy: dict, player_shots: list, enemy_shots: list,
+             hit_cells: list, row: dict) -> dict:
+    """Общая сборка состояния: деление кораблей по состоянию (живой/ранен/
+    потоплен) — единая точка для sb_state_from_row и sb_fire (раньше этот
+    код дублировался и по-разному считал enemy_ships_left)."""
+    my_shots_set = _cell_set(player_shots)
+    enemy_shots_set = _cell_set(enemy_shots)
+    # v3.20.3: корабли бота по состоянию — sunk (все клетки обстреляны) →
+    # фронт рисует полный силуэт; wounded → крест-попадания; целый — невидим
+    sunk_ships, wounded_cells, enemy_left = [], [], 0
     for ship in enemy.get("ships", []):
-        cells = [[c["r"], c["c"]] for c in ship]
-        if all(cell in player_shots for cell in cells):
+        cells = _ship_cells(ship)
+        if all(f"{r}:{c}" in my_shots_set for r, c in cells):
             sunk_ships.append(cells)
         else:
-            wounded_cells += [cell for cell in cells if cell in player_shots]
+            enemy_left += 1
+            wounded_cells += [cell for cell in cells if f"{cell[0]}:{cell[1]}" in my_shots_set]
     # своё поле: то же деление для подсветки потопленных у себя
-    my_sunk_ships, my_wounded_cells = [], []
+    my_sunk_ships, my_wounded_cells, player_left = [], [], 0
     for ship in player.get("ships", []):
-        cells = [[c["r"], c["c"]] for c in ship]
-        if all(cell in enemy_shots for cell in cells):
+        cells = _ship_cells(ship)
+        if all(f"{r}:{c}" in enemy_shots_set for r, c in cells):
             my_sunk_ships.append(cells)
         else:
-            my_wounded_cells += [cell for cell in cells if cell in enemy_shots]
+            player_left += 1
+            my_wounded_cells += [cell for cell in cells if f"{cell[0]}:{cell[1]}" in enemy_shots_set]
     return {
         "game_id": row["id"],
         "status": row["status"],
         # v3.20.0: своё поле видно всегда (раскладка не секрет — бот
         # стреляет случайно); корабли БОТА не отдаются до конца игры.
         "player_board": player,
-        "enemy_ships_left": sum(
-            1 for ship in enemy.get("ships", [])
-            if not all([c["r"], c["c"]] in player_shots for c in ship)),
-        "player_ships_left": sum(
-            1 for ship in player.get("ships", [])
-            if not all([c["r"], c["c"]] in enemy_shots for c in ship)),
+        "enemy_ships_left": enemy_left,
+        "player_ships_left": player_left,
         "player_shots": player_shots,
         "enemy_shots": enemy_shots,
         "hit_cells": hit_cells,
-        # v3.20.3: данные для красивого рендера (сильвуэты и огоньки)
+        # v3.20.3: данные для рендера (сильвуэты и попадания)
         "sunk_ships": sunk_ships,          # потопленные корабли БОТА (полные клетки)
-        "wounded_cells": wounded_cells,    # раненые клетки кораблей бота (🔥)
+        "wounded_cells": wounded_cells,    # раненые клетки кораблей бота
         "my_sunk_ships": my_sunk_ships,    # мои потопленные целиком
         "my_wounded_cells": my_wounded_cells,  # мои раненые клетки
         "remaining_today": None,  # заполняется роутом
@@ -768,14 +791,15 @@ async def sb_fire(guild_id: int, user_discord_id: int, game_id: int,
     d = dict(zip(cols, row))
     if d["status"] != "active":
         return {"error": "game_not_active"}
+    r, c = int(r), int(c)
+    if not (0 <= r < SEABATTLE_BOARD and 0 <= c < SEABATTLE_BOARD):
+        return {"error": "out_of_range"}
     player_shots = json.loads(d["player_shots"])
     enemy_shots = json.loads(d["enemy_shots"])
     enemy_board = json.loads(d["enemy_board"])
     player_board = json.loads(d["player_board"])
     if [r, c] in player_shots:
         return {"error": "already_shot"}
-    if not (0 <= r < SEABATTLE_BOARD and 0 <= c < SEABATTLE_BOARD):
-        return {"error": "out_of_range"}
 
     # выстрел игрока
     player_shots.append([r, c])
@@ -787,25 +811,28 @@ async def sb_fire(guild_id: int, user_discord_id: int, game_id: int,
     except Exception:
         hit_cells = []
     if shot_res in ("hit", "sunk") and [r, c] not in hit_cells:
-        hit_cells.append([int(r), int(c)])
-    # все корабли бота потоплены?
-    enemy_alive = sum(1 for ship in enemy_board["ships"]
-                      if not all([cell["r"], cell["c"]] in player_shots
-                                 for cell in ship))
+        hit_cells.append([r, c])
+    # все корабли бота потоплены? (v3.20.9: хеш-набор — O(1) на клетку)
+    player_shot_set = _cell_set(player_shots)
+    enemy_alive = sum(
+        1 for ship in enemy_board["ships"]
+        if not all(f"{cell['r']}:{cell['c']}" in player_shot_set for cell in ship))
     bot_res = None
     if enemy_alive > 0:
         # ход бота — случайная необстрелянная клетка
+        shot_set = _cell_set(enemy_shots)
         free_cells = [[rr, cc] for rr in range(SEABATTLE_BOARD)
                       for cc in range(SEABATTLE_BOARD)
-                      if [rr, cc] not in enemy_shots]
+                      if f"{rr}:{cc}" not in shot_set]
         if free_cells:
             bot_shot = random.choice(free_cells)
             enemy_shots.append(bot_shot)
             bot_res = _fire(player_board["ships"], enemy_shots,
                             bot_shot[0], bot_shot[1])["result"]
-    player_alive = sum(1 for ship in player_board["ships"]
-                       if not all([cell["r"], cell["c"]] in enemy_shots
-                                  for cell in ship))
+    enemy_shot_set = _cell_set(enemy_shots)
+    player_alive = sum(
+        1 for ship in player_board["ships"]
+        if not all(f"{cell['r']}:{cell['c']}" in enemy_shot_set for cell in ship))
     status = "active"
     reward = 0
     if enemy_alive == 0:
@@ -825,13 +852,10 @@ async def sb_fire(guild_id: int, user_discord_id: int, game_id: int,
         import db
         await db.g_honey_grant(guild_id, user_discord_id, reward,
                                reason="seabattle_won")
-    state = sb_state_from_row({
-        "id": int(game_id), "status": status,
-        "player_board": d["player_board"], "enemy_board": d["enemy_board"],
-        "player_shots": json.dumps(player_shots),
-        "enemy_shots": json.dumps(enemy_shots),
-        "hit_cells": json.dumps(hit_cells),
-    })
+    # v3.20.9: сборка состояния через общий _sb_view (раньше дублировала
+    # логику sb_state_from_row и могла разойтись с ней)
+    state = _sb_view(player_board, enemy_board, player_shots, enemy_shots,
+                     hit_cells, {"id": int(game_id), "status": status})
     state["shot"] = shot_res
     state["bot_shot"] = bot_res
     state["reward"] = reward

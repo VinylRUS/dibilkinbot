@@ -1,0 +1,204 @@
+/* v3.20.9: «Морской бой» — стили досок (общие для бота и PVP).
+   Спека morskoy_boy_design_spec.md: тёмный фон, скруглённые панели,
+   оранжевый акцент #FF8025 (вторичный #B85E1E), розовый для наград;
+   попадание/промах различаются формой (крест vs кольцо), не только цветом.
+   Файл подключается из games_sb.html и games_sb_room.html. */
+
+.sb-board-wrap { display: flex; gap: 18px; flex-wrap: wrap; align-items: stretch; }
+.sb-board-col { flex: 1 1 340px; min-width: 0; }
+@media (max-width: 720px) {
+  /* мобильный: доски вертикально, каждая на всю ширину */
+  .sb-board-col { flex-basis: 100%; }
+}
+
+/* панель доски: заголовок + сетка */
+.sb-panel {
+  background: var(--content-bg);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px;
+}
+.sb-panel-title {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 0.88rem; font-weight: 700; color: var(--text);
+  margin-bottom: 10px;
+}
+.sb-panel-title .sb-panel-icon { font-size: 1rem; line-height: 1; }
+/* тонкий акцент: слева — тёплый (свои), справа — холодный (соперник) */
+.sb-panel.mine { border-top: 2px solid var(--sb-accent, #FF8025); }
+.sb-panel.enemy { border-top: 2px solid var(--sb-cold, #3E5C76); }
+
+/* сетка: 11 колонок (координата + 10 клеток), координаты sticky —
+   при горизонтальной прокрутке на мобильном остаются на месте */
+.sb-viewport { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.sb-grid {
+  display: grid;
+  grid-template-columns: repeat(11, minmax(0, 1fr));
+  gap: 2px;
+  min-width: 300px;      /* клетки не сжимаются до нечитаемости */
+  touch-action: manipulation;
+}
+.sb-coord, .sb-corner {
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.72rem; font-weight: 800; color: var(--text-muted);
+  aspect-ratio: 1; user-select: none;
+}
+.sb-cell {
+  aspect-ratio: 1; border-radius: 5px;
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(139, 158, 180, 0.16);
+  position: relative;
+  transition: background 0.12s ease, border-color 0.12s ease, transform 0.08s ease;
+}
+
+/* пустая клетка, доступная для выстрела: заметный hover/focus */
+.sb-cell.sb-clickable { cursor: pointer; }
+.sb-cell.sb-clickable:hover,
+.sb-cell.sb-clickable:focus-visible {
+  background: rgba(255, 128, 37, 0.18);
+  border-color: var(--sb-accent, #FF8025);
+  transform: scale(1.06);
+  outline: none;
+}
+/* недоступная клетка (ожидание хода) — спокойная, курсор дефолт */
+.sb-cell.sb-water:not(.sb-clickable) { cursor: default; }
+.sb-cell.sb-water:not(.sb-clickable):hover {
+  background: rgba(255, 255, 255, 0.07);   /* лёгкий hover без «выстрела» */
+  border-color: rgba(139, 158, 180, 0.3);
+}
+
+/* --- свои корабли: цельная стальная плашка светлее пустых клеток --- */
+.sb-cell.sb-ship, .sb-cell.sb-ship-hit, .sb-cell.sb-sunk {
+  background: linear-gradient(180deg, rgba(148, 170, 193, 0.55),
+                              rgba(105, 128, 152, 0.45));
+  border-color: rgba(190, 205, 220, 0.35);
+}
+/* иллюминатор: небольшой центральный маркер в каждой клетке корпуса */
+.sb-cell.sb-ship::after, .sb-cell.sb-ship-hit::after {
+  content: ''; position: absolute; inset: 0; margin: auto;
+  width: 22%; height: 22%; border-radius: 50%;
+  background: rgba(12, 20, 30, 0.55);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.25);
+}
+/* скругление внешних углов корабля: крайние клетки + ориентация */
+.sb-cell.sb-left { border-top-left-radius: 10px; border-bottom-left-radius: 10px; }
+.sb-cell.sb-right { border-top-right-radius: 10px; border-bottom-right-radius: 10px; }
+.sb-cell.sb-top { border-top-left-radius: 10px; border-top-right-radius: 10px; }
+.sb-cell.sb-bottom { border-bottom-left-radius: 10px; border-bottom-right-radius: 10px; }
+/* соседние клетки одного корабля: убрать «шов» между ними */
+.sb-cell.sb-ship.sb-right:not(.sb-left) { border-left-color: transparent; }
+.sb-cell.sb-ship.sb-left:not(.sb-right) { border-right-color: transparent; }
+.sb-cell.sb-ship.sb-bottom:not(.sb-top) { border-top-color: transparent; }
+.sb-cell.sb-ship.sb-top:not(.sb-bottom) { border-bottom-color: transparent; }
+.sb-cell.sb-ship-hit.sb-right:not(.sb-left) { border-left-color: transparent; }
+.sb-cell.sb-ship-hit.sb-left:not(.sb-right) { border-right-color: transparent; }
+.sb-cell.sb-ship-hit.sb-bottom:not(.sb-top) { border-top-color: transparent; }
+.sb-cell.sb-ship-hit.sb-top:not(.sb-bottom) { border-bottom-color: transparent; }
+.sb-cell.sb-sunk.sb-right:not(.sb-left) { border-left-color: transparent; }
+.sb-cell.sb-sunk.sb-left:not(.sb-right) { border-right-color: transparent; }
+.sb-cell.sb-sunk.sb-bottom:not(.sb-top) { border-top-color: transparent; }
+.sb-cell.sb-sunk.sb-top:not(.sb-bottom) { border-bottom-color: transparent; }
+
+/* маркер попадания НАД корпусом своего корабля: оранжевый крест,
+   корпус при этом остаётся видимым (форма корабля не теряется) */
+.sb-cell.sb-ship-hit::before {
+  content: ''; position: absolute; inset: 15%;
+  background:
+    linear-gradient(45deg, transparent 44%, var(--sb-accent, #FF8025) 44%,
+                    var(--sb-accent, #FF8025) 56%, transparent 56%),
+    linear-gradient(-45deg, transparent 44%, var(--sb-accent, #FF8025) 44%,
+                    var(--sb-accent, #FF8025) 56%, transparent 56%);
+  border-radius: 2px;
+}
+.sb-cell.sb-ship-hit { border-color: var(--sb-accent, #FF8025); }
+.sb-cell.sb-ship-hit::after { opacity: 0.25; }  /* иллюминатор притушен */
+
+/* --- поле соперника --- */
+/* промах: светлое холодное КОЛЬЦО (форма — не крест!) */
+.sb-cell.sb-miss::after {
+  content: ''; position: absolute; inset: 0; margin: auto;
+  width: 38%; height: 38%; border-radius: 50%;
+  border: 2px solid rgba(170, 195, 215, 0.75);
+}
+.sb-cell.sb-miss { background: rgba(120, 160, 200, 0.05); }
+
+/* попадание: контрастный красно-оранжевый КРЕСТ */
+.sb-cell.sb-hit { background: rgba(255, 128, 37, 0.14); border-color: var(--sb-accent, #FF8025); }
+.sb-cell.sb-hit::after {
+  content: ''; position: absolute; inset: 18%;
+  background:
+    linear-gradient(45deg, transparent 42%, var(--sb-accent, #FF8025) 42%,
+                    var(--sb-accent, #FF8025) 58%, transparent 58%),
+    linear-gradient(-45deg, transparent 42%, var(--sb-accent, #FF8025) 42%,
+                    var(--sb-accent, #FF8025) 58%, transparent 58%);
+}
+
+/* потопленный корабль (раскрытые правилами клетки): красно-оранжевая плашка
+   + крест в каждой клетке — статус заметно отличается от простого попадания */
+.sb-cell.sb-sunk {
+  background: linear-gradient(180deg, rgba(184, 94, 30, 0.55),
+                              rgba(140, 60, 18, 0.5));
+  border-color: rgba(255, 128, 37, 0.6);
+}
+.sb-cell.sb-sunk::after {
+  content: ''; position: absolute; inset: 20%;
+  background:
+    linear-gradient(45deg, transparent 43%, rgba(255, 220, 180, 0.9) 43%,
+                    rgba(255, 220, 180, 0.9) 57%, transparent 57%),
+    linear-gradient(-45deg, transparent 43%, rgba(255, 220, 180, 0.9) 43%,
+                    rgba(255, 220, 180, 0.9) 57%, transparent 57%);
+}
+
+/* последний выстрел: короткая обводка, гаснет при следующем ходе */
+.sb-cell.sb-last { outline: 2px solid var(--sb-accent, #FF8025); outline-offset: -2px; }
+
+/* фаза расстановки (PVP): превью валидных/невалидных клеток */
+.sb-cell.sb-placing { cursor: pointer; }
+.sb-cell.sb-placing:hover { background: rgba(255, 128, 37, 0.22); border-color: var(--sb-accent, #FF8025); }
+.sb-cell.sb-placed { background: linear-gradient(180deg, rgba(148, 170, 193, 0.55),
+                                                 rgba(105, 128, 152, 0.45)); border-color: rgba(190, 205, 220, 0.35); }
+
+/* --- легенда: компактная панель на ширину обеих досок --- */
+.sb-legend {
+  display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center;
+  background: var(--content-bg); border: 1px solid var(--border);
+  border-radius: 12px; padding: 10px 16px; margin-top: 14px;
+  font-size: 0.78rem; color: var(--text-muted);
+}
+.sb-legend-item { display: inline-flex; align-items: center; gap: 7px; }
+.sb-legend-sw {
+  width: 18px; height: 18px; border-radius: 4px; flex: none;
+  background: rgba(255, 255, 255, 0.045); border: 1px solid rgba(139, 158, 180, 0.16);
+  position: relative;
+}
+.sb-legend-sw.ship {
+  background: linear-gradient(180deg, rgba(148, 170, 193, 0.55), rgba(105, 128, 152, 0.45));
+  border-color: rgba(190, 205, 220, 0.35); border-radius: 6px;
+}
+.sb-legend-sw.hit { background: rgba(255, 128, 37, 0.14); border-color: var(--sb-accent, #FF8025); }
+.sb-legend-sw.hit::after {
+  content: ''; position: absolute; inset: 22%;
+  background:
+    linear-gradient(45deg, transparent 42%, var(--sb-accent, #FF8025) 42%,
+                    var(--sb-accent, #FF8025) 58%, transparent 58%),
+    linear-gradient(-45deg, transparent 42%, var(--sb-accent, #FF8025) 42%,
+                    var(--sb-accent, #FF8025) 58%, transparent 58%);
+}
+.sb-legend-sw.miss::after {
+  content: ''; position: absolute; inset: 0; margin: auto;
+  width: 40%; height: 40%; border-radius: 50%;
+  border: 2px solid rgba(170, 195, 215, 0.75);
+}
+.sb-legend-sw.sunk {
+  background: linear-gradient(180deg, rgba(184, 94, 30, 0.55), rgba(140, 60, 18, 0.5));
+  border-color: rgba(255, 128, 37, 0.6); border-radius: 6px;
+}
+.sb-legend-sw.sunk::after {
+  content: ''; position: absolute; inset: 24%;
+  background:
+    linear-gradient(45deg, transparent 43%, rgba(255, 220, 180, 0.9) 43%,
+                    rgba(255, 220, 180, 0.9) 57%, transparent 57%),
+    linear-gradient(-45deg, transparent 43%, rgba(255, 220, 180, 0.9) 43%,
+                    rgba(255, 220, 180, 0.9) 57%, transparent 57%);
+}
+.sb-legend-reward { color: var(--sb-reward, #FF7BAC); font-weight: 800; }
