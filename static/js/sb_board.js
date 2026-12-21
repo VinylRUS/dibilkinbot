@@ -51,6 +51,7 @@ window.SB = (function () {
       for (let c = 1; c <= N; c++) {
         html += '<div class="sb-cell ' + cellClass.water + (clickable ? ' sb-clickable' : '') +
           '" data-r="' + (r - 1) + '" data-c="' + (c - 1) + '" role="button" tabindex="-1"></div>';
+      }
     }
     html += '</div></div>';
     el.innerHTML = html;
