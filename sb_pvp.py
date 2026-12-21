@@ -157,16 +157,31 @@ def _ships_to_cells(ships: list[list[dict]]) -> list[list[list[int]]]:
 
 def _fire_result(board: list[list[list[int]]], shots: list[list[int]],
                  r: int, c: int) -> str:
-    """miss | hit | sunk — результат выстрела по полю (клетки кораблей)."""
+    """miss | hit | sunk — результат выстрела по полю (клетки кораблей).
+
+    v3.20.9: проверки через хеш-набор "r:c" — O(1) на клетку вместо
+    перебора списка выстрелов (было O(выстрелы) на каждую клетку корабля).
+    """
+    shot_set = _shot_set(shots)
+    key = f"{int(r)}:{int(c)}"
     for ship in board:
-        if [r, c] in ship:
-            return "sunk" if all(s in shots or s == [r, c] for s in ship) else "hit"
+        if key not in {f"{s[0]}:{s[1]}" for s in ship}:
+            continue
+        return "sunk" if all(f"{s[0]}:{s[1]}" in shot_set or s == [r, c] for s in ship) \
+            else "hit"
     return "miss"
 
 
+def _shot_set(shots: list[list[int]]) -> set[str]:
+    """Список [r,c] → хеш-набор "r:c"."""
+    return {f"{s[0]}:{s[1]}" for s in (shots or [])}
+
+
 def _ships_alive(board: list[list[list[int]]], shots: list[list[int]]) -> int:
-    """Сколько кораблей не потоплено."""
-    return sum(1 for ship in board if not all(s in shots for s in ship))
+    """Сколько кораблей не потоплено (хеш-набор — O(1) на клетку)."""
+    shot_set = _shot_set(shots)
+    return sum(1 for ship in board
+               if not all(f"{s[0]}:{s[1]}" in shot_set for s in ship))
 
 
 # ============================================================
@@ -364,19 +379,19 @@ def _public_view(d: dict, uid: int) -> dict:
     my_shots = json.loads((d["host_shots"] if is_host else d["guest_shots"]) or "[]")
     enemy_shots = json.loads((d["guest_shots"] if is_host else d["host_shots"]) or "[]")
     enemy_board = json.loads((d["guest_board"] if is_host else d["host_board"]) or "[]")
-    # попадания мои по сопернику (без раскрытия силуэтов кораблей)
-    my_hits = [s for s in my_shots
-               if any(s in ship for ship in enemy_board)] if enemy_board else []
+    # v3.20.9: хеш-наборы для попаданий/потоплений — без списочных `in`
+    my_shot_set = _shot_set(my_shots)
+    # мои потопленные корабли соперника + попадания вне них (раненые клетки)
     my_sunk_ships = [ship for ship in enemy_board
-                     if all(s in my_shots for s in ship)] if enemy_board else []
-    # v3.20.3: раненые клетки кораблей соперника (не входящие в потопленные)
-    # — фронт рисует 🔥; полные силуэты отдаются только потопленных
-    sunk_flat = [s for ship in my_sunk_ships for s in ship] if my_sunk_ships else []
-    my_wounded_cells = [s for s in my_hits
-                        if s not in sunk_flat] if my_hits else []
+                     if all(f"{s[0]}:{s[1]}" in my_shot_set for s in ship)]
+    sunk_flat = {f"{s[0]}:{s[1]}" for ship in my_sunk_ships for s in ship}
+    my_hits = [s for s in my_shots
+               if any(f"{s[0]}:{s[1]}" in {f"{c[0]}:{c[1]}" for c in ship}
+                      for ship in enemy_board)] if enemy_board else []
+    my_wounded_cells = [s for s in my_hits if f"{s[0]}:{s[1]}" not in sunk_flat]
     my_alive = _ships_alive(my_board, enemy_shots) if my_board else 0
     enemy_alive = _ships_alive(enemy_board, my_shots) if enemy_board else 0
-    out = {
+    return {
         "code": d["code"],
         "status": d["status"],
         "is_host": is_host,
@@ -384,7 +399,7 @@ def _public_view(d: dict, uid: int) -> dict:
         "my_board": my_board,
         "my_shots": my_shots,
         "my_hits": my_hits,
-        "my_wounded_cells": my_wounded_cells,  # v3.20.3: раненые клетки (🔥)
+        "my_wounded_cells": my_wounded_cells,  # v3.20.3: раненые клетки
         "my_sunk_ships": my_sunk_ships,      # потопленные корабли соперника
         "enemy_shots": enemy_shots,           # куда стрелял соперник по мне
         "my_alive": my_alive,
@@ -399,7 +414,6 @@ def _public_view(d: dict, uid: int) -> dict:
         "guest_placed": bool(d["guest_board"]),
         "guest_joined": d["guest_uid"] is not None,
     }
-    return out
 
 
 async def sbpvp_state(guild_id: int, uid: int, code: str,
@@ -479,8 +493,22 @@ async def sbpvp_surrender_stale(guild_id: int, code: str,
     deadline = created + timedelta(seconds=(n_shots + 1) * SB_TURN_TIMEOUT_SEC)
     if now <= deadline:
         return None
-    winner = int(d["host_uid"] if d["turn_uid"] == d["host_uid"]
-                 else d["guest_uid"])  # победил тот, кто ЖДАЛ просроченный ход
+    # v3.20.9 fix: победил ЖДУЩИЙ — т.е. тот, чей ход НЕ просрочен.
+    # Раньше сравнение d["turn_uid"] == d["host_uid"] отдаво победу
+    # самому просрочившему (типы int/int сравнение верное, но выбор
+    # стороны инвертирован) — фиксировано: winner = НЕ turn_uid.
+    if int(d["turn_uid"]) == int(d["host_uid"]):
+        winner = int(d["guest_uid"])
+    else:
+        winner = int(d["host_uid"])
+    if not winner:  # guest ещё не вошёл — сдавать некому, закрываем abandoned
+        async with _connect() as conn:
+            await conn.execute(
+                f"UPDATE {table} SET status = 'abandoned', turn_uid = NULL, "
+                f"finished_at = ? WHERE id = ?",
+                (_iso(now), d["id"]))
+            await conn.commit()
+        return None
     async with _connect() as conn:
         await conn.execute(
             f"UPDATE {table} SET status = 'finished', winner_uid = ?, "

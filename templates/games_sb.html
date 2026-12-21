@@ -6,17 +6,27 @@
   <title>Морской бой · DeeBeelkin</title>
   <link rel="icon" type="image/x-icon" href="/static/favicon.ico?v={{ commit_id }}">
   <link rel="stylesheet" href="/static/style.css?v={{ commit_id }}">
+  <link rel="stylesheet" href="/static/css/sb_board.css?v={{ commit_id }}">
   <style>
-    /* v3.20.2: «Морской бой» — лобби: PVP-комнаты по коду + режим бота */
+    /* v3.20.9: лобби «Морского боя» — PVP-комнаты по коду + режим бота.
+       Стили досок вынесены в static/css/sb_board.css (общие с PVP-комнатой). */
+    :root {
+      --sb-accent: #FF8025;   /* главный акцент режима (спека §5) */
+      --sb-cold: #3E5C76;     /* холодный акцент поля соперника */
+      --sb-reward: #FF7BAC;    /* розовый — награды/важные события */
+    }
     .gr-backlink { font-size: 0.82rem; color: var(--text-muted); }
-    .gr-backlink a { color: var(--accent); text-decoration: none; }
+    .gr-backlink a { color: var(--sb-accent); text-decoration: none; }
     .sb-modes { display: flex; gap: 8px; margin: 14px 0 16px; flex-wrap: wrap; }
     .sb-mode {
       padding: 10px 18px; border-radius: 12px; cursor: pointer; font-weight: 700;
       background: var(--content-bg); color: var(--text-muted);
       border: 1px solid var(--border); font-size: 0.9rem; text-decoration: none;
     }
-    .sb-mode.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+    .sb-mode.active {
+      background: linear-gradient(135deg, #FF8025, #B85E1E);
+      color: #fff; border-color: var(--sb-accent);
+    }
     .pvp-panel {
       background: var(--content-bg); border: 1px solid var(--border);
       border-radius: 16px; padding: 20px; margin-bottom: 18px; max-width: 640px;
@@ -24,8 +34,8 @@
     .pvp-panel h2 { margin: 0 0 8px; font-size: 1.05rem; }
     .pvp-code-display {
       font-size: 1.6rem; font-weight: 900; letter-spacing: 0.35em;
-      color: var(--accent); background: var(--accent-soft, rgba(255,183,3,0.12));
-      border: 1px dashed var(--accent); border-radius: 12px;
+      color: var(--sb-accent); background: rgba(255, 128, 37, 0.1);
+      border: 1px dashed var(--sb-accent); border-radius: 12px;
       padding: 10px 18px; display: inline-block; margin: 10px 0;
       font-family: monospace, monospace;
     }
@@ -38,12 +48,13 @@
     }
     .pvp-btn {
       padding: 12px 26px; border: none; border-radius: 12px; cursor: pointer;
-      background: var(--accent); color: var(--accent-text); font-weight: 800;
+      background: var(--sb-accent); color: #fff; font-weight: 800;
       font-size: 0.9rem; font-family: inherit;
     }
     .pvp-btn.secondary {
       background: var(--content-bg); color: var(--text); border: 1px solid var(--border);
     }
+    .pvp-btn:disabled { opacity: 0.55; cursor: wait; }
     .pvp-status { font-size: 0.85rem; margin-top: 10px; color: var(--text-muted); }
     .pvp-status.err { color: var(--red, #F44336); }
     .pvp-status.ok { color: var(--green, #4CAF50); }
@@ -54,7 +65,7 @@
       background: var(--card-solid, var(--content-bg)); border: 1px solid var(--border);
       border-radius: 12px; margin-bottom: 8px; flex-wrap: wrap;
     }
-    .room-code { font-weight: 900; font-family: monospace, monospace; color: var(--accent); letter-spacing: 0.15em; }
+    .room-code { font-weight: 900; font-family: monospace, monospace; color: var(--sb-accent); letter-spacing: 0.15em; }
     .room-host { color: var(--text-muted); font-size: 0.85rem; flex: 1; }
     .room-tag {
       font-size: 0.68rem; font-weight: 800; padding: 3px 8px; border-radius: 999px;
@@ -62,38 +73,9 @@
     }
     .room-tag.busy { background: rgba(244,67,54,0.12); color: var(--red, #F44336); }
 
-    /* === доска (режим бота) === */
-    .sb-board-wrap { display: flex; gap: 18px; flex-wrap: wrap; }
-    .sb-board-col { flex: 1; min-width: 260px; }
-    .sb-board-title { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.05em; }
-    .sb-board {
-      display: grid; grid-template-columns: repeat(11, 1fr); gap: 2px;
-      background: var(--content-bg); border: 1px solid var(--border);
-      border-radius: 10px; padding: 6px; touch-action: manipulation;
-    }
-    .sb-cell {
-      aspect-ratio: 1; border-radius: 4px; background: var(--input-bg);
-      border: 1px solid var(--border); cursor: default; font-size: 0.65rem;
-      display: flex; align-items: center; justify-content: center;
-      color: var(--text-muted); font-weight: 700;
-    }
-    .sb-cell.coord { background: transparent; border: none; cursor: default; }
-    .sb-cell.water { cursor: pointer; }
-    .sb-cell.water:hover { border-color: var(--accent); }
-    /* v3.20.3: красивые клетки — кружок воды (промах), огонёк (ранен),
-       полный силуэт (потоплен) */
-    .sb-cell.miss::after {
-      content: ''; width: 10px; height: 10px; border-radius: 50%;
-      background: var(--accent, #FFB703); opacity: 0.45;
-    }
-    .sb-cell.miss { background: rgba(33,150,243,0.08); border-color: var(--border); cursor: default; }
-    .sb-cell.hit::after { content: '🔥'; font-size: 0.95em; line-height: 1; }
-    .sb-cell.hit { background: var(--accent-soft); border-color: var(--accent); cursor: default; }
-    .sb-cell.sunk::after { content: ''; }
-    .sb-cell.sunk { background: rgba(244,67,54,0.16); border-color: var(--red, #F44336); cursor: default; }
-    .sb-cell.ship { background: var(--accent-soft); border-color: var(--accent); cursor: default; }
-    .sb-status { font-size: 0.9rem; font-weight: 700; color: var(--text); margin: 10px 0; }
-    .sb-legend { font-size: 0.78rem; color: var(--text-muted); margin-top: 8px; }
+    /* шапка режима бота (спека §3): статус слева, счётчик-справа pill */
+    .sb-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+    .sb-status { font-size: 0.95rem; font-weight: 700; color: var(--text); }
     .g-remaining {
       font-size: 0.8rem; color: var(--text-muted);
       background: var(--content-bg); border: 1px solid var(--border);
@@ -104,7 +86,10 @@
       background: var(--content-bg); color: var(--text); cursor: pointer; font-weight: 700;
       font-family: inherit; font-size: 0.88rem;
     }
-    .g-btn.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+    .g-btn.primary {
+      background: linear-gradient(135deg, #FF8025, #B85E1E);
+      color: #fff; border-color: var(--sb-accent);
+    }
   </style>
 </head>
 <body>
@@ -113,7 +98,8 @@
     <p class="gr-backlink"><a href="/games">← Все игры</a></p>
     <h1 style="margin-bottom:4px;">⚓ Морской бой</h1>
     <p style="color:var(--text-muted); font-size:.88rem; margin-bottom:16px;">
-      Сыграй с ботом (+100 мёда) или создай PVP-комнату и позови друга по коду (+150 мёда победителю).
+      Топи флот бота или друга: PVP по коду комнаты. Победа против бота —
+      <b style="color:var(--sb-reward)">+100 мёда</b>, в PVP — <b style="color:var(--sb-reward)">+150 мёда</b>.
     </p>
 
     <div class="sb-modes">
@@ -155,261 +141,248 @@
 
     <!-- ============ Режим бота ============ -->
     <section id="pane-bot" {% if mode != 'bot' %}style="display:none;"{% endif %}>
-      <div class="g-head" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div class="sb-head">
         <span class="sb-status" id="sb-status">Топи корабли бота!</span>
         <span class="g-remaining" id="sb-remaining"></span>
+        <button class="g-btn primary" id="sb-start-btn" onclick="startSB()">▶ Новая партия</button>
       </div>
       <div class="sb-board-wrap">
         <div class="sb-board-col">
-          <div class="sb-board-title">Поле бота (стреляй сюда)</div>
-          <div class="sb-board" id="sb-enemy"></div>
+          <div class="sb-panel enemy">
+            <div class="sb-panel-title"><span class="sb-panel-icon">🎯</span> Поле противника</div>
+            <div id="sb-enemy"></div>
+          </div>
         </div>
         <div class="sb-board-col">
-          <div class="sb-board-title">Твой флот</div>
-          <div class="sb-board" id="sb-player"></div>
+          <div class="sb-panel mine">
+            <div class="sb-panel-title"><span class="sb-panel-icon">⚓</span> Твои корабли</div>
+            <div id="sb-player"></div>
+          </div>
         </div>
       </div>
-      <div class="sb-legend">
-        🔥 раненый корабль · ⬛ полный силуэт — корабль потоплен · ⭕ промах · победа = <b style="color:var(--accent)">+100 мёда</b>
-      </div>
-      <div style="margin-top:12px;">
-        <button class="g-btn primary" id="sb-start-btn" onclick="startSB()">▶ Новая партия</button>
+      <div class="sb-legend" id="sb-legend">
+        <span class="sb-legend-item"><span class="sb-legend-sw ship"></span> Корабль</span>
+        <span class="sb-legend-item"><span class="sb-legend-sw hit"></span> Попадание</span>
+        <span class="sb-legend-item"><span class="sb-legend-sw miss"></span> Промах</span>
+        <span class="sb-legend-item"><span class="sb-legend-sw sunk"></span> Корабль потоплен</span>
+        <span class="sb-legend-item sb-legend-reward">🏆 Победа = +100 мёда</span>
       </div>
     </section>
   </main>
   {% include "_footer.html" %}
 
-<script>
-'use strict';
-// v3.20.2: лобби «Морского боя» — PVP-комнаты + режим бота (v3.20.0).
-const GUILD_ID = "{{ user.current_guild_id if user.current_guild_id is defined else '' }}";
+  <script src="/static/js/sb_board.js?v={{ commit_id }}"></script>
+  <script>
+  'use strict';
+  // v3.20.9: лобби «Морского боя». Доски — общий рендер SB (sb_board.js):
+  // свои корабли цельными плашками, промах — кольцо, попадание — крест,
+  // поле противника без силуэтов (спека §4).
+  const GUILD_ID = "{{ user.current_guild_id if user.current_guild_id is defined else '' }}";
 
-function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+  function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
-async function api(path, opts) {
-  const r = await fetch(path, opts);
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(d.error || ('HTTP ' + r.status)), {data: d});
-  return d;
-}
-
-// ==== PVP: создать / войти / список комнат ====
-
-async function createRoom() {
-  const btn = document.getElementById('pvp-create-btn');
-  const st = document.getElementById('pvp-create-status');
-  btn.disabled = true;
-  try {
-    const d = await api('/api/games/sbpvp/create', {method: 'POST'});
-    if (d.state && d.state.code) {
-      st.className = 'pvp-status ok';
-      st.textContent = 'Комната создана! Переходим на страницу партии…';
-      location.href = '/games/sb/' + d.state.code;
-    }
-  } catch (e) {
-    st.className = 'pvp-status err';
-    st.textContent = e.data && e.data.error === 'room_exists'
-      ? 'У тебя уже есть незавершённая комната — возвращаемся в неё…'
-      : (e.message || 'Не удалось создать комнату');
-    if (e.data && e.data.error === 'room_exists') {
-      try {
-        const m = await api('/api/games/sbpvp/my');
-        if (m.room && m.room.code) {
-          setTimeout(() => location.href = '/games/sb/' + m.room.code, 800);
-          return;
-        }
-      } catch (_) {}
-    }
-  } finally { btn.disabled = false; }
-}
-
-async function joinRoom() {
-  const input = document.getElementById('pvp-join-code');
-  const st = document.getElementById('pvp-join-status');
-  const code = (input.value || '').trim();
-  if (!/^\d{6}$/.test(code)) {
-    st.className = 'pvp-status err';
-    st.textContent = 'Код — 6 цифр (из приглашения хоста)';
-    return;
+  async function api(path, opts) {
+    const r = await fetch(path, opts);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(d.error || ('HTTP ' + r.status)), {data: d});
+    return d;
   }
-  try {
-    const d = await api('/api/games/sbpvp/join?code=' + encodeURIComponent(code), {method: 'POST'});
-    st.className = 'pvp-status ok';
-    st.textContent = 'Вход выполнен — переходим в комнату…';
-    location.href = '/games/sb/' + code;
-  } catch (e) {
-    st.className = 'pvp-status err';
-    const codes = {
-      room_not_found: 'Комната не найдена — проверьте код',
-      room_full: 'В комнате уже два игрока',
-      own_room: 'Это твоя комната — возвращаемся…',
-      room_not_joinable: 'Партия уже началась — код больше не принимает гостей'
-    };
-    st.textContent = (e.data && codes[e.data.error]) || e.message || 'Ошибка входа';
-    if (e.data && e.data.error === 'own_room') {
-      setTimeout(() => location.href = '/games/sb/' + code, 900);
-    }
-  }
-}
 
-async function loadRooms() {
-  const box = document.getElementById('rooms-container');
-  if (!box) return;
-  try {
-    const d = await api('/api/games/sbpvp/rooms');
-    if (!d.rooms.length) {
-      box.innerHTML = '<div style="color:var(--text-muted);font-size:.85rem;">Пока нет открытых комнат — создай первую!</div>';
+  // ==== PVP: создать / войти / список комнат ====
+
+  async function createRoom() {
+    const btn = document.getElementById('pvp-create-btn');
+    const st = document.getElementById('pvp-create-status');
+    btn.disabled = true;
+    try {
+      const d = await api('/api/games/sbpvp/create', {method: 'POST'});
+      if (d.state && d.state.code) {
+        st.className = 'pvp-status ok';
+        st.textContent = 'Комната создана! Переходим на страницу партии…';
+        location.href = '/games/sb/' + d.state.code;
+      }
+    } catch (e) {
+      st.className = 'pvp-status err';
+      st.textContent = e.data && e.data.error === 'room_exists'
+        ? 'У тебя уже есть незавершённая комната — возвращаемся в неё…'
+        : (e.message || 'Не удалось создать комнату');
+      if (e.data && e.data.error === 'room_exists') {
+        try {
+          const m = await api('/api/games/sbpvp/my');
+          if (m.room && m.room.code) {
+            setTimeout(() => location.href = '/games/sb/' + m.room.code, 800);
+            return;
+          }
+        } catch (_) {}
+      }
+    } finally { btn.disabled = false; }
+  }
+
+  async function joinRoom() {
+    const input = document.getElementById('pvp-join-code');
+    const st = document.getElementById('pvp-join-status');
+    const code = (input.value || '').trim();
+    if (!/^\d{6}$/.test(code)) {
+      st.className = 'pvp-status err';
+      st.textContent = 'Код — 6 цифр (из приглашения хоста)';
       return;
     }
-    box.innerHTML = d.rooms.map(r =>
-      '<div class="room-row">' +
-      '<span class="room-code">' + esc(r.code) + '</span>' +
-      '<span class="room-host">хост: ' + esc(r.host_name || ('User#' + r.host_uid)) + '</span>' +
-      '<span class="room-tag ' + (r.guest_joined ? 'busy' : '') + '">' +
-      (r.guest_joined ? '2/2 · ждёт расстановки' : 'ждёт соперника') + '</span>' +
-      '<button class="pvp-btn secondary" style="padding:8px 16px;font-size:.8rem;" onclick="quickJoin(\'' + esc(r.code) + '\')">Войти</button>' +
-      '</div>').join('');
-  } catch (e) {
-    box.innerHTML = '<div style="color:var(--text-muted);font-size:.85rem;">Не удалось загрузить комнаты</div>';
-  }
-}
-
-async function quickJoin(code) {
-  const input = document.getElementById('pvp-join-code');
-  input.value = code;
-  await joinRoom();
-}
-
-// обновление лобби в реалтайме: WS-события room_updated
-function connectLobbyWS() {
-  try {
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = proto + '//' + location.host + '/ws/games?guild_id=' +
-                encodeURIComponent(String(GUILD_ID || '0'));
-    const ws = new WebSocket(url);
-    ws.onmessage = (ev) => {
-      let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
-      if (m && m.type === 'room_updated') loadRooms();
-    };
-    ws.onclose = () => setTimeout(connectLobbyWS, 4000);  // реконнект
-  } catch (e) { /* поллинг-фоллбек ниже */ }
-}
-
-// фоллбек: если WS не поднялся — обновлять список раз в 15с
-setInterval(() => { if (document.visibilityState === 'visible') loadRooms(); }, 15000);
-
-// ==== Режим бота (v3.20.0) ====
-
-let sbState = null;
-let sbRemaining = null;
-const COORDS = ['1','2','3','4','5','6','7','8','9','10'];
-
-function boardHTML(clickable) {
-  let html = '<div class="sb-cell coord"></div>';
-  for (let c = 1; c <= 10; c++) html += '<div class="sb-cell coord">' + (c % 10) + '</div>';
-  for (let r = 1; r <= 10; r++) {
-    html += '<div class="sb-cell coord">' + (r % 10) + '</div>';
-    for (let c = 1; c <= 10; c++) {
-      html += '<div class="sb-cell water" data-r="' + (r-1) + '" data-c="' + (c-1) + '"></div>';
-    }
-  }
-  return html;
-}
-
-function renderSB() {
-  const enemy = document.getElementById('sb-enemy');
-  const player = document.getElementById('sb-player');
-  enemy.innerHTML = boardHTML(true);
-  player.innerHTML = boardHTML(false);
-  const sbRem = sbRemaining != null ? sbRemaining : (sbState ? sbState.remaining_today : null);
-  document.getElementById('sb-remaining').textContent =
-    sbRem != null ? 'Осталось игр сегодня: ' + Math.max(0, sbRem) : '';
-  if (!sbState) return;
-  // v3.20.3: слои рисования — промахи (кружки воды) → раненые (🔥) →
-  // потопленные (ПОЛНЫЙ силуэт корабля, включая необстрелянные клетки)
-  // Поле БОТА
-  for (const s of (sbState.player_shots || [])) {
-    const cell = enemy.querySelector('[data-r="' + s[0] + '"][data-c="' + s[1] + '"]');
-    if (cell) { cell.classList.remove('water'); cell.classList.add('miss'); }
-  }
-  for (const s of (sbState.wounded_cells || sbState.hit_cells || [])) {
-    const cell = enemy.querySelector('[data-r="' + s[0] + '"][data-c="' + s[1] + '"]');
-    if (cell) { cell.classList.remove('miss'); cell.classList.add('hit'); }
-  }
-  for (const ship of (sbState.sunk_ships || [])) {
-    for (const s of ship) {
-      const cell = enemy.querySelector('[data-r="' + s[0] + '"][data-c="' + s[1] + '"]');
-      if (cell) { cell.classList.remove('miss', 'hit'); cell.classList.add('sunk'); }
-    }
-  }
-  // Поле ИГРОКА: выстрелы бота — кружки воды
-  for (const s of (sbState.enemy_shots || [])) {
-    const cell = player.querySelector('[data-r="' + s[0] + '"][data-c="' + s[1] + '"]');
-    if (cell) { cell.classList.remove('water'); cell.classList.add('miss'); }
-  }
-  const pb = sbState.player_board;
-  if (pb && pb.ships) {
-    for (const ship of pb.ships) {
-      const sunk = (sbState.enemy_shots || []).filter(s =>
-        ship.some(c => c.r === s[0] && c.c === s[1])).length >= ship.length;
-      for (const c of ship) {
-        const cell = player.querySelector('[data-r="' + c.r + '"][data-c="' + c.c + '"]');
-        if (cell) {
-          cell.classList.add('ship');
-          const shotHere = (sbState.enemy_shots || []).some(s => s[0] === c.r && s[1] === c.c);
-          if (shotHere) { cell.classList.remove('miss'); cell.classList.add(sunk ? 'sunk' : 'hit'); }
-        }
+    try {
+      await api('/api/games/sbpvp/join?code=' + encodeURIComponent(code), {method: 'POST'});
+      st.className = 'pvp-status ok';
+      st.textContent = 'Вход выполнен — переходим в комнату…';
+      location.href = '/games/sb/' + code;
+    } catch (e) {
+      st.className = 'pvp-status err';
+      const codes = {
+        room_not_found: 'Комната не найдена — проверьте код',
+        room_full: 'В комнате уже два игрока',
+        own_room: 'Это твоя комната — возвращаемся…',
+        room_not_joinable: 'Партия уже началась — код больше не принимает гостей'
+      };
+      st.textContent = (e.data && codes[e.data.error]) || e.message || 'Ошибка входа';
+      if (e.data && e.data.error === 'own_room') {
+        setTimeout(() => location.href = '/games/sb/' + code, 900);
       }
     }
   }
-  const st = document.getElementById('sb-status');
-  if (sbState.status === 'won') st.textContent = '🏆 Победа! +' + (sbState.reward || 100) + ' мёда 🍯';
-  else if (sbState.status === 'lost') st.textContent = '💀 Флот потоплен — попробуй ещё!';
-  else st.textContent = 'Кораблей у бота: ' + sbState.enemy_ships_left + ' · твоих: ' + sbState.player_ships_left;
-}
 
-async function loadSB() {
-  try {
-    const d = await api('/api/games/seabattle/state');
-    sbState = d.state;
-    sbRemaining = d.remaining_today;
-    renderSB();
-  } catch (e) { console.error(e); }
-}
-
-async function startSB() {
-  try {
-    const d = await api('/api/games/seabattle/start', {method: 'POST'});
-    sbState = d.state;
-    sbRemaining = d.remaining_today != null ? d.remaining_today : sbRemaining;
-    renderSB();
-  } catch (e) {
-    if (e.data && e.data.error === 'daily_limit') {
-      sbRemaining = 0;
-      document.getElementById('sb-remaining').textContent = 'Осталось игр сегодня: 0';
+  async function loadRooms() {
+    const box = document.getElementById('rooms-container');
+    if (!box) return;
+    try {
+      const d = await api('/api/games/sbpvp/rooms');
+      if (!d.rooms.length) {
+        box.innerHTML = '<div style="color:var(--text-muted);font-size:.85rem;">Пока нет открытых комнат — создай первую!</div>';
+        return;
+      }
+      box.innerHTML = d.rooms.map(r =>
+        '<div class="room-row">' +
+        '<span class="room-code">' + esc(r.code) + '</span>' +
+        '<span class="room-host">хост: ' + esc(r.host_name || ('User#' + r.host_uid)) + '</span>' +
+        '<span class="room-tag ' + (r.guest_joined ? 'busy' : '') + '">' +
+        (r.guest_joined ? '2/2 · ждёт расстановки' : 'ждёт соперника') + '</span>' +
+        '<button class="pvp-btn secondary" style="padding:8px 16px;font-size:.8rem;" onclick="quickJoin(\'' + esc(r.code) + '\')">Войти</button>' +
+        '</div>').join('');
+    } catch (e) {
+      box.innerHTML = '<div style="color:var(--text-muted);font-size:.85rem;">Не удалось загрузить комнаты</div>';
     }
   }
-}
 
-document.getElementById('sb-enemy').addEventListener('click', async (e) => {
-  const cell = e.target.closest('.sb-cell.water');
-  if (!cell || !sbState || sbState.status !== 'active') return;
-  try {
-    const d = await api('/api/games/seabattle/fire?r=' + cell.dataset.r + '&c=' + cell.dataset.c + '&game_id=' + sbState.game_id, {method: 'POST'});
-    sbState = d.state;
-    renderSB();
+  async function quickJoin(code) {
+    const input = document.getElementById('pvp-join-code');
+    input.value = code;
+    await joinRoom();
+  }
+
+  // обновление лобби в реалтайме: WS-события room_updated
+  function connectLobbyWS() {
+    try {
+      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const url = proto + '//' + location.host + '/ws/games?guild_id=' +
+                  encodeURIComponent(String(GUILD_ID || '0'));
+      const ws = new WebSocket(url);
+      ws.onmessage = (ev) => {
+        let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+        if (m && m.type === 'room_updated') loadRooms();
+      };
+      ws.onclose = () => setTimeout(connectLobbyWS, 4000);  // реконнект
+    } catch (e) { /* поллинг-фоллбек ниже */ }
+  }
+
+  // фоллбек: если WS не поднялся — обновлять список раз в 15с
+  setInterval(() => { if (document.visibilityState === 'visible') loadRooms(); }, 15000);
+
+  // ==== Режим бота: рендер через общий SB ====
+
+  let sbState = null;
+  let sbRemaining = null;
+  let sbBusy = false;   // защита от даблклика во время fetch
+
+  const enemyBoard = document.getElementById('sb-enemy');
+  const playerBoard = document.getElementById('sb-player');
+
+  function renderSB() {
+    const active = sbState && sbState.status === 'active';
+    const shotSet = new Set((sbState && sbState.player_shots || []).map(s => s[0] + ':' + s[1]));
+    // Поле противника: кликабельность = активная партия; слой рисования:
+    // промахи → раненые клетки → потопленные (раскрытые правилами) силуэты
+    SB.buildBoard(enemyBoard, {clickable: active});
+    SB.applyShots(enemyBoard, sbState && sbState.player_shots, SB.cellClass.miss);
+    SB.applyShots(enemyBoard, sbState && sbState.wounded_cells, SB.cellClass.hit);
+    for (const ship of (sbState && sbState.sunk_ships || [])) {
+      for (const s of ship) {
+        const cell = enemyBoard.querySelector('[data-r="' + s[0] + '"][data-c="' + s[1] + '"]');
+        if (cell) {
+          cell.classList.remove(SB.cellClass.miss, SB.cellClass.hit, SB.cellClass.water);
+          cell.classList.add(SB.cellClass.sunk);
+        }
+      }
+    }
+    // Свои корабли: цельные плашки + раненые/потопленные маркеры
+    SB.buildBoard(playerBoard, {clickable: false});
+    if (sbState && sbState.player_board && sbState.player_board.ships) {
+      SB.drawFleet(playerBoard, sbState.player_board.ships, {shots: sbState.enemy_shots || []});
+    }
+    SB.applyShots(playerBoard, sbState && sbState.enemy_shots, SB.cellClass.miss);
+
+    const sbRem = sbRemaining != null ? sbRemaining : (sbState ? sbState.remaining_today : null);
+    document.getElementById('sb-remaining').textContent =
+      sbRem != null ? 'Осталось игр сегодня: ' + Math.max(0, sbRem) : '';
     const st = document.getElementById('sb-status');
-    if (d.state.status === 'won') st.textContent = '🏆 Победа! +' + (d.state.reward || 100) + ' мёда 🍯';
-    else if (d.state.status === 'lost') st.textContent = '💀 Флот потоплен — попробуй ещё!';
-    else if (d.state.shot === 'hit') st.textContent = '💥 Попадание!';
-    else if (d.state.shot === 'sunk') st.textContent = '🔥 Корабль потоплен!';
-    else st.textContent = '❌ Промах — бот стреляет…';
-  } catch (err) { console.error(err); }
-});
+    if (!sbState) { st.textContent = 'Нажми «Новая партия», чтобы начать'; return; }
+    if (sbState.status === 'won') st.textContent = '🏆 Победа! +' + (sbState.reward || 100) + ' мёда 🍯';
+    else if (sbState.status === 'lost') st.textContent = '💀 Флот потоплен — попробуй ещё!';
+    else st.textContent = 'Кораблей у бота: ' + sbState.enemy_ships_left + ' · твоих: ' + sbState.player_ships_left;
+  }
 
-// init
-if (document.getElementById('pane-pvp')) { loadRooms(); connectLobbyWS(); }
-if (document.getElementById('pane-bot') && document.getElementById('sb-enemy').innerHTML === '') loadSB();
-</script>
+  async function loadSB() {
+    try {
+      const d = await api('/api/games/seabattle/state');
+      sbState = d.state;
+      sbRemaining = d.remaining_today;
+      renderSB();
+    } catch (e) { console.error(e); }
+  }
+
+  async function startSB() {
+    try {
+      const d = await api('/api/games/seabattle/start', {method: 'POST'});
+      sbState = d.state;
+      sbRemaining = d.remaining_today != null ? d.remaining_today : sbRemaining;
+      renderSB();
+    } catch (e) {
+      if (e.data && e.data.error === 'daily_limit') {
+        sbRemaining = 0;
+        document.getElementById('sb-remaining').textContent = 'Осталось игр сегодня: 0';
+      }
+    }
+  }
+
+  enemyBoard.addEventListener('click', async (e) => {
+    const cell = e.target.closest('.sb-cell.sb-clickable');
+    if (!cell || !sbState || sbState.status !== 'active' || sbBusy) return;
+    sbBusy = true;
+    try {
+      // состояние обновляется ТОЛЬКО из ответа сервера (спека §7)
+      const d = await api('/api/games/seabattle/fire?r=' + cell.dataset.r + '&c=' + cell.dataset.c + '&game_id=' + sbState.game_id, {method: 'POST'});
+      sbState = d.state;
+      renderSB();
+      const st = document.getElementById('sb-status');
+      if (d.state.status === 'won') st.textContent = '🏆 Победа! +' + (d.state.reward || 100) + ' мёда 🍯';
+      else if (d.state.status === 'lost') st.textContent = '💀 Флот потоплен — попробуй ещё!';
+      else if (d.state.shot === 'hit') st.textContent = '💥 Попадание!';
+      else if (d.state.shot === 'sunk') st.textContent = '🔥 Корабль потоплен!';
+      else st.textContent = '❌ Промах — бот стреляет…';
+    } catch (err) {
+      console.error(err);
+      renderSB();   // вернуть реальное состояние (напр. already_shot)
+    } finally { sbBusy = false; }
+  });
+
+  // init
+  if (document.getElementById('pane-pvp')) { loadRooms(); connectLobbyWS(); }
+  if (document.getElementById('pane-bot')) loadSB();
+  </script>
 </body>
 </html>

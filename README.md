@@ -8,7 +8,7 @@
 
 [![Version](https://img.shields.io/badge/version-v3.20.4-FFB703?style=flat-square)](CHANGELOG.md)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?style=flat-square&logo=python&logoColor=white)](requirements.txt)
-[![Tests](https://img.shields.io/badge/tests-333%20passed%20%2B%201%20xfail-brightgreen?style=flat-square)](tests/)
+[![Tests](https://img.shields.io/badge/tests-340%20passed%20%2B%201%20xfail-brightgreen?style=flat-square)](tests/)
 [![Framework](https://img.shields.io/badge/discord.py-2.x-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discordpy.readthedocs.io/)
 
 **[Возможности](#-возможности) · [Веб-панель](#%EF%B8%8F-веб-панель) · [Команды](#-команды-discord) · [API](#-публичный-api-v1) · [Деплой](#-деплой-на-bothost-pro) · [Стек](#-стек) · [Структура](#-структура)**
@@ -177,7 +177,7 @@ dibilkinbot/
 ├── templates/              # 35 HTML-страниц панели
 ├── static/                 # style.css, иконки, JS, bee.png
 ├── docs/API_HAZE.md        # документация публичного API v1
-├── tests/                  # pytest (333 теста)
+├── tests/                  # pytest (340 тестов)
 ├── requirements.txt · Dockerfile · .env.example
 ```
 
