@@ -27,9 +27,18 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 8px;
+      gap: 10px;
     }
-    h1::before { content: ""; width: 28px; height: 28px; background: url(/static/icons/home.png) center / contain no-repeat; display: inline-block; }
+    /* v3.21.1: фирменный логотип вместо иконки home.png (default ↔ hover) */
+    h1 .login-logo { position: relative; width: 34px; height: 34px; display: inline-block; }
+    h1 .login-logo img { position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: contain; transition: opacity 0.25s ease; }
+    h1 .login-logo .logo-hover { opacity: 0; }
+    /* hover-only: focus-within НЕ подходит — форма автофокусирует поле
+       и hover-вариант загорался бы сразу при открытии страницы */
+    .login-card:hover .logo-hover { opacity: 1; }
+    .login-card:hover .logo-default { opacity: 0; }
+    h1::before { display: none; }
     .error {
       background: var(--red-soft);
       color: var(--red);
@@ -126,7 +135,10 @@
 </head>
 <body>
   <form class="login-card" method="post" action="/login" id="login-form">
-    <h1>DeeBeelkin</h1>
+    <h1><span class="login-logo">
+      <img src="/static/logo_default.png" srcset="/static/logo_default_2x.png 2x" alt="" class="logo-default">
+      <img src="/static/logo_hover.png" srcset="/static/logo_hover_2x.png 2x" alt="" aria-hidden="true" class="logo-hover">
+    </span>DeeBeelkin</h1>
 
     {% if error == 'invalid' %}
       <div class="error">Неверный логин или пароль.</div>

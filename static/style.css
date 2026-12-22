@@ -1554,6 +1554,29 @@ html.sb-init .sidebar {
   transform: rotate(360deg);
 }
 .sidebar-logo img { width: 20px; height: 20px; }
+/* v3.21.1: фирменный логотип DeeBeelkin — default ↔ hover crossfade.
+   Оба варианта в стеке, прозрачность переключается на :hover/:focus-visible;
+   размеры фиксируются контейнером (высота вариантов одинакова — дёрганья нет).
+   prefers-reduced-motion — без плавного перехода. */
+.sidebar-logo-img {
+  position: relative;
+  width: 26px; height: 26px;
+  display: inline-block;
+}
+.sidebar-logo-img img {
+  position: absolute; inset: 0;
+  width: 100%; height: 100%;
+  object-fit: contain;
+  transition: opacity 0.25s ease;
+}
+.sidebar-logo-img .logo-hover { opacity: 0; }
+.sidebar-logo:hover .logo-hover,
+.sidebar-logo:focus-visible .logo-hover { opacity: 1; }
+.sidebar-logo:hover .logo-default,
+.sidebar-logo:focus-visible .logo-default { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .sidebar-logo-img img { transition: none; }
+}
 .sidebar-title {
   font-weight: 800;
   font-size: 1rem;
