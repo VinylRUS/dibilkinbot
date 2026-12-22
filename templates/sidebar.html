@@ -103,7 +103,11 @@
 <aside class="sidebar" id="sidebar">
   <div class="sidebar-header">
     <div class="sidebar-logo">
-      <img src="/static/bee.png" alt="DeeBeelkin">
+      {# v3.21.1: фирменный логотип DeeBeelkin (default ↔ hover crossfade) #}
+      <span class="sidebar-logo-img">
+        <img src="/static/logo_default.png" srcset="/static/logo_default_2x.png 2x" alt="DeeBeelkin" class="logo-default">
+        <img src="/static/logo_hover.png" srcset="/static/logo_hover_2x.png 2x" alt="" aria-hidden="true" class="logo-hover">
+      </span>
     </div>
     <div class="sidebar-title">DeeBeelkin</div>
     {# v2.0.3: Bell icon с бейджем непрочитанных ачивок #}
